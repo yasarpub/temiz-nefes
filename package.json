@@ -1,0 +1,10 @@
+{
+  "name": "temiz-nefes-topluluk",
+  "version": "1.0.0",
+  "description": "Dünya İçin Temiz Nefes — Topluluk Odaklı Gerçek Zamanlı Destek ve Sohbet Uygulaması",
+  "private": true,
+  "scripts": {
+    "sync:www": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-www.ps1",
+    "build:apk": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-apk.ps1"
+  }
+}

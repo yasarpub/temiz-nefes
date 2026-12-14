@@ -1,0 +1,730 @@
+rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model — Temiz Nefes Topluluk
+// =============================================================================
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required on create, immutable, == auth.uid, 1..128)
+//   - email: string | null (optional, immutable by non-admin, <= 254)
+//   - deviceId: string (optional, <= 128)
+//   - nickname: string (required on create, 1..60)
+//   - photoURL: string (optional, "" or http(s):// URL <= 500)
+//   - smokeFreeDays: number | null (optional, 0..9999)
+//   - motto: string (optional, <= 120)
+//   - avatarColor: string (optional, <= 32)
+//   - role: string (required on create == 'user', 'user'|'admin', admin-only update)
+//   - isPremium: bool (required on create == false, admin-only update)
+//   - isBanned: bool (required on create == false, admin-only update)
+//   - banReason: string (optional, <= 300, admin-only)
+//   - rulesAccepted: bool (optional, default false)
+//   - rulesAcceptedAt: timestamp (optional, == request.time on self-update)
+//   - mutedUntil: timestamp | null (optional, admin-only)
+//   - muteReason: string (optional, <= 300, admin-only)
+//   - blockedUids: list<string> (optional, <= 500 items)
+//   - online: bool (optional)
+//   - lastSeen: timestamp (optional, == request.time on self-update)
+//   - joinedAt: timestamp (optional on create == request.time, immutable)
+//   - fcmToken: string (optional, <= 512)
+//   - fcmUpdatedAt: timestamp (optional, == request.time on self-update)
+//
+// Collections: messages, premium_messages,
+//              private_rooms/{roomId}/messages, direct_chats/{chatId}/messages
+// Document ID: auto-generated {messageId}
+// Fields:
+//   - uid: string (required, immutable, == auth.uid)
+//   - deviceId: string (optional, <= 128)
+//   - nickname: string (required, 1..60)
+//   - photoURL: string (optional, "" or http(s):// URL <= 500)
+//   - smokeFreeDays: number | null (optional, 0..9999)
+//   - avatarColor: string (optional, <= 32)
+//   - role: string (optional, 'user'|'admin'; non-admin must be 'user')
+//   - isAdmin: bool (optional; non-admin must be false)
+//   - isPremium: bool (optional; non-premium must be false)
+//   - type: string (required, 'normal'|'sos'|'milestone')
+//   - text: string (required, 1..500)
+//   - replyTo: map { id, nickname, text } | null (optional)
+//   - supportedBy: list<string> (required, [] on create, <= 2000)
+//   - supportCount: int (required, 0 on create, == supportedBy.size())
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection: banned_users
+// Document ID: {uid} or dev_{deviceId}
+// Fields: uid, deviceId, nickname, reason, bannedBy, bannedByUid, bannedAt (Admin write)
+//
+// Collection: settings
+// Document ID: {docId} (e.g., announcement)
+// Fields: text, updatedBy, updatedAt (Admin write)
+//
+// Collection: reports
+// Document ID: auto-generated {reportId}
+// Fields: msgId, room, targetUid, targetDeviceId, targetNickname, msgText,
+//         reportedBy, reportedByUid (== auth.uid), createdAt (== request.time)
+//
+// Collection: private_rooms
+// Document ID: auto-generated {roomId}
+// Fields: name, desc, code, creatorUid (immutable), creatorName, isOpenPremium,
+//         memberUids, createdAt (immutable), lastMessage, lastMessageAt
+//
+// Collection: direct_chats
+// Document ID: {uid1}__{uid2} (sorted participant UIDs)
+// Fields: participants (list of 2 distinct UIDs, immutable), participantNames,
+//         participantColors, lastMessage, lastMessageAt, createdAt (immutable)
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // TEMEL KİMLİK & GÜVENLİ YARDIMCI FONKSİYONLAR
+    // (Tüm opsiyonel alan erişimleri .get(key, default) ile korunur;
+    //  eksik alanlar asla CEL runtime hatası üretmez.)
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasUserDoc() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Yönetici kontrolü (yalnızca Firestore users/{uid}.role == "admin")
+    function isAdmin() {
+      return hasUserDoc() && myUserDoc().get('role', 'user') == 'admin';
+    }
+
+    // Yasaklı kullanıcı kontrolü (banned_users/{uid} veya users/{uid}.isBanned == true)
+    function isNotBanned() {
+      return isAuthenticated()
+        && !exists(/databases/$(database)/documents/banned_users/$(request.auth.uid))
+        && (!hasUserDoc() || myUserDoc().get('isBanned', false) != true);
+    }
+
+    // Premium yetki kontrolü (users/{uid}.isPremium == true veya Admin)
+    function isPremium() {
+      return isAdmin() || (hasUserDoc() && myUserDoc().get('isPremium', false) == true);
+    }
+
+    // Susturma (Mute) kontrolü: mutedUntil alanı yoksa, null ise, timestamp değilse
+    // veya süresi geçmişse kullanıcı mesaj gönderebilir.
+    function isNotMuted() {
+      return isAdmin()
+        || !hasUserDoc()
+        || myUserDoc().get('mutedUntil', null) == null
+        || !(myUserDoc().get('mutedUntil', null) is timestamp)
+        || myUserDoc().get('mutedUntil', null) <= request.time;
+    }
+
+    // Topluluk Kuralları onay kontrolü (eski/eksik belgelerde güvenle false döner)
+    function hasAcceptedRules() {
+      return isAdmin() || (hasUserDoc() && myUserDoc().get('rulesAccepted', false) == true);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && (
+        url == ''
+        || (url.size() <= 500 && (url.matches('^https://.*') || url.matches('^http://.*')))
+      );
+    }
+
+    // =========================================================================
+    // KANAL / ODA ERİŞİM YARDIMCILARI (Ebeveyn varlık + güvenli alan kontrolü)
+    // =========================================================================
+
+    function privateRoomExists(roomId) {
+      return exists(/databases/$(database)/documents/private_rooms/$(roomId));
+    }
+
+    function getPrivateRoom(roomId) {
+      return get(/databases/$(database)/documents/private_rooms/$(roomId)).data;
+    }
+
+    function canAccessPrivateRoom(roomId) {
+      return privateRoomExists(roomId) && (
+        (getPrivateRoom(roomId).get('memberUids', []) is list
+          && request.auth.uid in getPrivateRoom(roomId).get('memberUids', []))
+        || (getPrivateRoom(roomId).get('isOpenPremium', false) == true && isPremium())
+      );
+    }
+
+    function directChatExists(chatId) {
+      return exists(/databases/$(database)/documents/direct_chats/$(chatId));
+    }
+
+    function getDirectChat(chatId) {
+      return get(/databases/$(database)/documents/direct_chats/$(chatId)).data;
+    }
+
+    function isDirectChatParticipant(chatId) {
+      return directChatExists(chatId)
+        && getDirectChat(chatId).get('participants', []) is list
+        && request.auth.uid in getDirectChat(chatId).get('participants', []);
+    }
+
+    // =========================================================================
+    // ALAN DOĞRULAYICILARI (Domain Validators — Create & Update)
+    // =========================================================================
+
+    function isValidUserCreate(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'deviceId', 'nickname', 'photoURL',
+          'smokeFreeDays', 'motto', 'avatarColor', 'role', 'isPremium',
+          'isBanned', 'rulesAccepted', 'rulesAcceptedAt', 'blockedUids',
+          'online', 'lastSeen', 'joinedAt', 'fcmToken', 'fcmUpdatedAt'
+        ])
+        && hasRequiredFields(['uid', 'nickname', 'role', 'isPremium', 'isBanned'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254))
+        && (!('deviceId' in data) || (data.deviceId is string && data.deviceId.size() <= 128))
+        && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('smokeFreeDays' in data) || data.smokeFreeDays == null
+            || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))
+        && (!('motto' in data) || (data.motto is string && data.motto.size() <= 120))
+        && (!('avatarColor' in data) || (data.avatarColor is string && data.avatarColor.size() <= 32))
+        // Yetki yükseltme kilidi: yeni kullanıcı asla admin/premium/banned oluşturamaz
+        && data.role == 'user'
+        && data.isPremium == false
+        && data.isBanned == false
+        && (!('rulesAccepted' in data) || data.rulesAccepted is bool)
+        && (!('rulesAcceptedAt' in data) || data.rulesAcceptedAt == request.time)
+        && (!('blockedUids' in data) || (data.blockedUids is list && data.blockedUids.size() <= 500))
+        && (!('online' in data) || data.online is bool)
+        && (!('lastSeen' in data) || data.lastSeen == request.time)
+        && (!('joinedAt' in data) || data.joinedAt == request.time)
+        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
+        && (!('fcmUpdatedAt' in data) || data.fcmUpdatedAt == request.time);
+    }
+
+    function isValidUserSelfUpdate(data) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+          'deviceId', 'online', 'lastSeen', 'nickname', 'photoURL',
+          'smokeFreeDays', 'motto', 'blockedUids', 'rulesAccepted', 'rulesAcceptedAt',
+          'fcmToken', 'fcmUpdatedAt'
+        ])
+        && !changed.hasAny([
+          'role', 'isPremium', 'isBanned', 'banReason', 'mutedUntil', 'muteReason',
+          'uid', 'email', 'joinedAt', 'avatarColor'
+        ])
+        && (!changed.hasAny(['deviceId']) || ('deviceId' in data && data.deviceId is string && data.deviceId.size() <= 128))
+        && (!changed.hasAny(['online']) || ('online' in data && data.online is bool))
+        && (!changed.hasAny(['lastSeen']) || ('lastSeen' in data && data.lastSeen == request.time))
+        && (!changed.hasAny(['nickname']) || ('nickname' in data && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60))
+        && (!changed.hasAny(['photoURL']) || ('photoURL' in data && isValidPhotoUrl(data.photoURL)))
+        && (!changed.hasAny(['smokeFreeDays']) || ('smokeFreeDays' in data && (data.smokeFreeDays == null || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))))
+        && (!changed.hasAny(['motto']) || ('motto' in data && data.motto is string && data.motto.size() <= 120))
+        && (!changed.hasAny(['blockedUids']) || ('blockedUids' in data && data.blockedUids is list && data.blockedUids.size() <= 500))
+        && (!changed.hasAny(['rulesAccepted']) || ('rulesAccepted' in data && data.rulesAccepted is bool))
+        && (!changed.hasAny(['rulesAcceptedAt']) || ('rulesAcceptedAt' in data && data.rulesAcceptedAt == request.time))
+        && (!changed.hasAny(['fcmToken']) || ('fcmToken' in data && data.fcmToken is string && data.fcmToken.size() <= 512))
+        && (!changed.hasAny(['fcmUpdatedAt']) || ('fcmUpdatedAt' in data && data.fcmUpdatedAt == request.time));
+    }
+
+    function isValidAdminUserWrite(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'deviceId', 'nickname', 'photoURL',
+          'smokeFreeDays', 'motto', 'avatarColor', 'role', 'isPremium',
+          'isBanned', 'banReason', 'rulesAccepted', 'rulesAcceptedAt',
+          'mutedUntil', 'muteReason', 'blockedUids', 'online', 'lastSeen', 'joinedAt',
+          'fcmToken', 'fcmUpdatedAt'
+        ])
+        && (!('role' in data) || (data.role is string && data.role in ['user', 'admin']))
+        && (!('isPremium' in data) || data.isPremium is bool)
+        && (!('isBanned' in data) || data.isBanned is bool)
+        && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 300))
+        && (!('mutedUntil' in data) || data.mutedUntil == null || data.mutedUntil is timestamp)
+        && (!('muteReason' in data) || (data.muteReason is string && data.muteReason.size() <= 300))
+        && (!('online' in data) || data.online is bool)
+        && (!('nickname' in data) || (data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60))
+        && (!('motto' in data) || (data.motto is string && data.motto.size() <= 120))
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('smokeFreeDays' in data) || data.smokeFreeDays == null
+            || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))
+        && (!('blockedUids' in data) || (data.blockedUids is list && data.blockedUids.size() <= 500))
+        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
+        && (!('fcmUpdatedAt' in data) || data.fcmUpdatedAt is timestamp);
+    }
+
+    function isValidAdminUserUpdate(data) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+          'deviceId', 'nickname', 'photoURL', 'smokeFreeDays', 'motto',
+          'avatarColor', 'role', 'isPremium', 'isBanned', 'banReason',
+          'rulesAccepted', 'rulesAcceptedAt', 'mutedUntil', 'muteReason',
+          'blockedUids', 'online', 'lastSeen', 'fcmToken', 'fcmUpdatedAt'
+        ])
+        && (!changed.hasAny(['role']) || ('role' in data && data.role is string && data.role in ['user', 'admin']))
+        && (!changed.hasAny(['isPremium']) || ('isPremium' in data && data.isPremium is bool))
+        && (!changed.hasAny(['isBanned']) || ('isBanned' in data && data.isBanned is bool))
+        && (!changed.hasAny(['banReason']) || ('banReason' in data && data.banReason is string && data.banReason.size() <= 300))
+        && (!changed.hasAny(['mutedUntil']) || ('mutedUntil' in data && (data.mutedUntil == null || data.mutedUntil is timestamp)))
+        && (!changed.hasAny(['muteReason']) || ('muteReason' in data && data.muteReason is string && data.muteReason.size() <= 300))
+        && (!changed.hasAny(['online']) || ('online' in data && data.online is bool))
+        && (!changed.hasAny(['lastSeen']) || ('lastSeen' in data && data.lastSeen is timestamp))
+        && (!changed.hasAny(['nickname']) || ('nickname' in data && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60))
+        && (!changed.hasAny(['photoURL']) || ('photoURL' in data && isValidPhotoUrl(data.photoURL)))
+        && (!changed.hasAny(['motto']) || ('motto' in data && data.motto is string && data.motto.size() <= 120))
+        && (!changed.hasAny(['smokeFreeDays']) || ('smokeFreeDays' in data && (data.smokeFreeDays == null || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))))
+        && (!changed.hasAny(['blockedUids']) || ('blockedUids' in data && data.blockedUids is list && data.blockedUids.size() <= 500))
+        && (!changed.hasAny(['rulesAccepted']) || ('rulesAccepted' in data && data.rulesAccepted is bool))
+        && (!changed.hasAny(['rulesAcceptedAt']) || ('rulesAcceptedAt' in data && data.rulesAcceptedAt is timestamp))
+        && (!changed.hasAny(['deviceId']) || ('deviceId' in data && data.deviceId is string && data.deviceId.size() <= 128))
+        && (!changed.hasAny(['avatarColor']) || ('avatarColor' in data && data.avatarColor is string && data.avatarColor.size() <= 32))
+        && (!changed.hasAny(['fcmToken']) || ('fcmToken' in data && data.fcmToken is string && data.fcmToken.size() <= 512))
+        && (!changed.hasAny(['fcmUpdatedAt']) || ('fcmUpdatedAt' in data && data.fcmUpdatedAt is timestamp));
+    }
+
+    function isValidReplyTo(r) {
+      return r is map
+        && r.keys().hasOnly(['id', 'nickname', 'text'])
+        && r.keys().hasAll(['id', 'nickname', 'text'])
+        && r.id is string && r.id.size() > 0 && r.id.size() <= 128
+        && r.nickname is string && r.nickname.size() > 0 && r.nickname.size() <= 60
+        && r.text is string && r.text.size() <= 200;
+    }
+
+    function isValidMessageCreate(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'deviceId', 'nickname', 'photoURL', 'smokeFreeDays',
+          'avatarColor', 'role', 'isAdmin', 'isPremium', 'type',
+          'text', 'replyTo', 'supportedBy', 'supportCount', 'createdAt'
+        ])
+        && hasRequiredFields(['uid', 'nickname', 'type', 'text', 'supportedBy', 'supportCount', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && (!('deviceId' in data) || (data.deviceId is string && data.deviceId.size() <= 128))
+        && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('smokeFreeDays' in data) || data.smokeFreeDays == null
+            || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))
+        && (!('avatarColor' in data) || (data.avatarColor is string && data.avatarColor.size() <= 32))
+        // Rozet sahteciliği koruması: normal kullanıcı admin/premium rozeti taklit edemez
+        && (!('role' in data) || (data.role is string && data.role in ['user', 'admin'] && (isAdmin() || data.role == 'user')))
+        && (!('isAdmin' in data) || (data.isAdmin is bool && (isAdmin() || data.isAdmin == false)))
+        && (!('isPremium' in data) || (data.isPremium is bool && (isPremium() || data.isPremium == false)))
+        && data.type is string && data.type in ['normal', 'sos', 'milestone']
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 500
+        && (!('replyTo' in data) || data.replyTo == null || isValidReplyTo(data.replyTo))
+        && data.supportedBy is list && data.supportedBy.size() == 0
+        && data.supportCount is int && data.supportCount == 0
+        && data.createdAt == request.time;
+    }
+
+    // Destek (beğeni) güncellemesi: kullanıcı yalnızca kendi UID'sini ekleyip çıkarabilir
+    function isValidSupportUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let prevList = resource.data.get('supportedBy', []);
+      let nextList = request.resource.data.get('supportedBy', []);
+      return changed.hasOnly(['supportedBy', 'supportCount'])
+        && prevList is list
+        && 'supportedBy' in request.resource.data
+        && 'supportCount' in request.resource.data
+        && nextList is list
+        && nextList.size() <= 2000
+        && request.resource.data.supportCount is int
+        && request.resource.data.supportCount == nextList.size()
+        && (
+          (!(request.auth.uid in prevList)
+            && request.auth.uid in nextList
+            && nextList.size() == prevList.size() + 1
+            && nextList.hasAll(prevList))
+          ||
+          ((request.auth.uid in prevList)
+            && !(request.auth.uid in nextList)
+            && nextList.size() == prevList.size() - 1
+            && prevList.hasAll(nextList))
+        );
+    }
+
+    function isValidMessageAdminUpdate(data) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['text', 'supportedBy', 'supportCount', 'type'])
+        && areImmutableFieldsUnchanged(['uid', 'createdAt', 'deviceId'])
+        && (!changed.hasAny(['text']) || ('text' in data && data.text is string && data.text.size() > 0 && data.text.size() <= 500))
+        && (!changed.hasAny(['type']) || ('type' in data && data.type is string && data.type in ['normal', 'sos', 'milestone']))
+        && (!changed.hasAny(['supportedBy']) || ('supportedBy' in data && data.supportedBy is list && data.supportedBy.size() <= 2000))
+        && (!changed.hasAny(['supportCount']) || ('supportCount' in data && data.supportCount is int && data.supportCount >= 0 && data.supportCount <= 2000));
+    }
+
+    function isValidBanRecord(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'deviceId', 'nickname', 'reason', 'bannedBy', 'bannedByUid', 'bannedAt'
+        ])
+        && hasRequiredFields(['uid', 'reason', 'bannedAt'])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && (!('deviceId' in data) || (data.deviceId is string && data.deviceId.size() <= 128))
+        && (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 60))
+        && data.reason is string && data.reason.size() <= 300
+        && (!('bannedBy' in data) || (data.bannedBy is string && data.bannedBy.size() <= 60))
+        && (!('bannedByUid' in data) || (data.bannedByUid is string && data.bannedByUid.size() <= 128))
+        && data.bannedAt is timestamp;
+    }
+
+    function isValidSettingsDoc(data) {
+      return hasOnlyAllowedFields(['text', 'updatedBy', 'updatedAt'])
+        && (!('text' in data) || (data.text is string && data.text.size() <= 500))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 60))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidReportCreate(data) {
+      return hasOnlyAllowedFields([
+          'msgId', 'room', 'targetUid', 'targetDeviceId', 'targetNickname',
+          'msgText', 'reportedBy', 'reportedByUid', 'createdAt'
+        ])
+        && hasRequiredFields(['msgId', 'room', 'targetUid', 'reportedByUid', 'createdAt'])
+        && data.msgId is string && data.msgId.size() > 0 && data.msgId.size() <= 128
+        && data.room is string && data.room in ['general', 'premium', 'private_room', 'dm']
+        && data.targetUid is string && data.targetUid.size() > 0 && data.targetUid.size() <= 128
+        && (!('targetDeviceId' in data) || (data.targetDeviceId is string && data.targetDeviceId.size() <= 128))
+        && (!('targetNickname' in data) || (data.targetNickname is string && data.targetNickname.size() <= 60))
+        && (!('msgText' in data) || (data.msgText is string && data.msgText.size() <= 500))
+        && (!('reportedBy' in data) || (data.reportedBy is string && data.reportedBy.size() <= 60))
+        && data.reportedByUid is string && data.reportedByUid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidReportAdminUpdate(data) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['msgText', 'targetNickname', 'targetDeviceId'])
+        && areImmutableFieldsUnchanged(['msgId', 'room', 'targetUid', 'reportedByUid', 'reportedBy', 'createdAt'])
+        && (!changed.hasAny(['msgText']) || ('msgText' in data && data.msgText is string && data.msgText.size() <= 500))
+        && (!changed.hasAny(['targetNickname']) || ('targetNickname' in data && data.targetNickname is string && data.targetNickname.size() <= 60))
+        && (!changed.hasAny(['targetDeviceId']) || ('targetDeviceId' in data && data.targetDeviceId is string && data.targetDeviceId.size() <= 128));
+    }
+
+    function isValidPrivateRoomCreate(data) {
+      return hasOnlyAllowedFields([
+          'name', 'desc', 'code', 'creatorUid', 'creatorName',
+          'isOpenPremium', 'memberUids', 'createdAt', 'lastMessage', 'lastMessageAt'
+        ])
+        && hasRequiredFields(['name', 'code', 'creatorUid', 'isOpenPremium', 'memberUids', 'createdAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 60
+        && (!('desc' in data) || (data.desc is string && data.desc.size() <= 160))
+        && data.code is string && data.code.size() > 0 && data.code.size() <= 32
+        && data.creatorUid is string && data.creatorUid == request.auth.uid
+        && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 60))
+        && data.isOpenPremium is bool
+        && data.memberUids is list && data.memberUids.size() == 1 && request.auth.uid in data.memberUids
+        && data.createdAt == request.time
+        && (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 200))
+        && (!('lastMessageAt' in data) || data.lastMessageAt == request.time);
+    }
+
+    function isValidPrivateRoomJoin() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let prevMembers = resource.data.get('memberUids', []);
+      let nextMembers = request.resource.data.get('memberUids', []);
+      return changed.hasOnly(['memberUids'])
+        && prevMembers is list
+        && 'memberUids' in request.resource.data
+        && nextMembers is list
+        && nextMembers.size() <= 500
+        && request.auth.uid in nextMembers
+        && nextMembers.hasAll(prevMembers)
+        && (
+          (request.auth.uid in prevMembers && nextMembers.size() == prevMembers.size())
+          || (!(request.auth.uid in prevMembers) && nextMembers.size() == prevMembers.size() + 1)
+        );
+    }
+
+    function isValidLastMessageUpdate(data) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['lastMessage', 'lastMessageAt'])
+        && 'lastMessage' in data && data.lastMessage is string && data.lastMessage.size() <= 200
+        && 'lastMessageAt' in data && data.lastMessageAt == request.time;
+    }
+
+    function isValidPrivateRoomManageUpdate(data) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['name', 'desc', 'code', 'isOpenPremium', 'memberUids', 'lastMessage', 'lastMessageAt'])
+        && areImmutableFieldsUnchanged(['creatorUid', 'createdAt'])
+        && (!changed.hasAny(['name']) || ('name' in data && data.name is string && data.name.size() > 0 && data.name.size() <= 60))
+        && (!changed.hasAny(['desc']) || ('desc' in data && data.desc is string && data.desc.size() <= 160))
+        && (!changed.hasAny(['code']) || ('code' in data && data.code is string && data.code.size() > 0 && data.code.size() <= 32))
+        && (!changed.hasAny(['isOpenPremium']) || ('isOpenPremium' in data && data.isOpenPremium is bool))
+        && (!changed.hasAny(['memberUids']) || ('memberUids' in data && data.memberUids is list && data.memberUids.size() <= 500))
+        && (!changed.hasAny(['lastMessage']) || ('lastMessage' in data && data.lastMessage is string && data.lastMessage.size() <= 200))
+        && (!changed.hasAny(['lastMessageAt']) || ('lastMessageAt' in data && data.lastMessageAt is timestamp));
+    }
+
+    function isValidDirectChatCreate(data) {
+      return hasOnlyAllowedFields([
+          'participants', 'participantNames', 'participantColors',
+          'lastMessage', 'lastMessageAt', 'createdAt'
+        ])
+        && hasRequiredFields([
+          'participants', 'participantNames', 'participantColors',
+          'lastMessage', 'lastMessageAt', 'createdAt'
+        ])
+        && data.participants is list
+        && data.participants.size() == 2
+        && data.participants[0] is string && data.participants[0].size() > 0 && data.participants[0].size() <= 128
+        && data.participants[1] is string && data.participants[1].size() > 0 && data.participants[1].size() <= 128
+        && data.participants[0] != data.participants[1]
+        && request.auth.uid in data.participants
+        && data.participantNames is map
+        && data.participantNames.keys().hasOnly(data.participants)
+        && data.participantNames.keys().hasAll(data.participants)
+        && data.participantNames[data.participants[0]] is string && data.participantNames[data.participants[0]].size() <= 60
+        && data.participantNames[data.participants[1]] is string && data.participantNames[data.participants[1]].size() <= 60
+        && data.participantColors is map
+        && data.participantColors.keys().hasOnly(data.participants)
+        && data.participantColors.keys().hasAll(data.participants)
+        && data.participantColors[data.participants[0]] is string && data.participantColors[data.participants[0]].size() <= 32
+        && data.participantColors[data.participants[1]] is string && data.participantColors[data.participants[1]].size() <= 32
+        && data.lastMessage is string && data.lastMessage.size() <= 200
+        && data.lastMessageAt == request.time
+        && data.createdAt == request.time;
+    }
+
+    // =========================================================================
+    // KULLANICI PROFİLLERİ — role, isPremium, isBanned, mutedUntil KENDİ DEĞİŞTİRİLEMEZ
+    // =========================================================================
+    match /users/{userId} {
+      // Kendi profilini (yasaklıyken ban gerekçesini görmek dahil) veya yasaksız üye olarak topluluk listesini okuyabilir
+      allow read: if isOwner(userId) || isAdmin() || (isAuthenticated() && isNotBanned());
+
+      // Yeni kayıt: role mutlaka "user", isPremium=false, isBanned=false olmalıdır
+      allow create: if (
+          isOwner(userId)
+          && !exists(/databases/$(database)/documents/banned_users/$(request.auth.uid))
+          && isValidUserCreate(request.resource.data)
+        )
+        || (isAdmin() && isValidAdminUserWrite(request.resource.data));
+
+      // Güncelleme: Admin moderasyon alanlarını güncelleyebilir; normal kullanıcı yalnızca izinli kendi profil alanlarını güncelleyebilir
+      allow update: if (isAdmin() && isValidAdminUserUpdate(request.resource.data))
+        || (isOwner(userId) && isNotBanned() && isValidUserSelfUpdate(request.resource.data));
+
+      // KVKK & Google Play gereği kullanıcı kendi profil kaydını silebilir (veya Admin silebilir)
+      allow delete: if isAdmin() || isOwner(userId);
+    }
+
+    // =========================================================================
+    // GENEL SOHBET ODASI — Tüm kayıtlı, yasaksız ve kural onaylı üyeler
+    // =========================================================================
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && isNotBanned();
+
+      allow create: if isAuthenticated()
+        && isNotBanned()
+        && isNotMuted()
+        && hasAcceptedRules()
+        && isValidMessageCreate(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && isNotBanned()
+        && (
+          isValidSupportUpdate()
+          || (isAdmin() && isValidMessageAdminUpdate(request.resource.data))
+        );
+
+      allow delete: if isAdmin()
+        || (isAuthenticated() && isNotBanned() && resource.data.get('uid', '') == request.auth.uid);
+    }
+
+    // =========================================================================
+    // PREMİUM ODA — Yalnızca isPremium == true veya role == "admin"
+    // =========================================================================
+    match /premium_messages/{messageId} {
+      allow read: if isAuthenticated() && isNotBanned() && isPremium();
+
+      allow create: if isAuthenticated()
+        && isNotBanned()
+        && isNotMuted()
+        && hasAcceptedRules()
+        && isPremium()
+        && isValidMessageCreate(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && isNotBanned()
+        && isPremium()
+        && (
+          isValidSupportUpdate()
+          || (isAdmin() && isValidMessageAdminUpdate(request.resource.data))
+        );
+
+      allow delete: if isAdmin()
+        || (isAuthenticated() && isNotBanned() && isPremium() && resource.data.get('uid', '') == request.auth.uid);
+    }
+
+    // =========================================================================
+    // YASAKLI KULLANICILAR & CİHAZLAR (Yalnızca Admin listeleyip yazabilir)
+    // =========================================================================
+    match /banned_users/{banId} {
+      // Kullanıcı kendi UID veya dev_{deviceId} ban belgesini tekil sorgulayabilir
+      allow get: if isAuthenticated();
+      // Tüm yasaklı listesini yalnızca Admin görebilir
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidBanRecord(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // ÜST DUYURU BANDI & ŞİKAYET BİLDİRİMLERİ
+    // =========================================================================
+    match /settings/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidSettingsDoc(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow create: if isAuthenticated() && isNotBanned() && isValidReportCreate(request.resource.data);
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin() && isValidReportAdminUpdate(request.resource.data);
+    }
+
+    // =========================================================================
+    // PREMİUM ÖZEL ODALAR (Admin tümünü denetleyebilir/silebilir)
+    // =========================================================================
+    match /private_rooms/{roomId} {
+      allow read: if isAuthenticated() && isNotBanned();
+
+      allow create: if isAuthenticated()
+        && isNotBanned()
+        && isPremium()
+        && isValidPrivateRoomCreate(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && isNotBanned()
+        && (
+          (isAdmin() && isValidPrivateRoomManageUpdate(request.resource.data))
+          || (resource.data.get('creatorUid', '') == request.auth.uid
+              && isValidPrivateRoomManageUpdate(request.resource.data))
+          || isValidPrivateRoomJoin()
+          || (
+            (
+              (resource.data.get('memberUids', []) is list && request.auth.uid in resource.data.get('memberUids', []))
+              || (resource.data.get('isOpenPremium', false) == true && isPremium())
+            )
+            && isNotMuted()
+            && hasAcceptedRules()
+            && isValidLastMessageUpdate(request.resource.data)
+          )
+        );
+
+      allow delete: if isAdmin()
+        || (isAuthenticated() && isNotBanned() && resource.data.get('creatorUid', '') == request.auth.uid);
+
+      match /messages/{messageId} {
+        allow read: if isAdmin()
+          || (isAuthenticated() && isNotBanned() && canAccessPrivateRoom(roomId));
+
+        allow create: if isAuthenticated()
+          && isNotBanned()
+          && isNotMuted()
+          && hasAcceptedRules()
+          && (isAdmin() || canAccessPrivateRoom(roomId))
+          && isValidMessageCreate(request.resource.data);
+
+        allow update: if isAuthenticated()
+          && isNotBanned()
+          && (
+            (isAdmin() && isValidMessageAdminUpdate(request.resource.data))
+            || ((isAdmin() || canAccessPrivateRoom(roomId)) && isValidSupportUpdate())
+          );
+
+        allow delete: if isAdmin()
+          || (isAuthenticated() && isNotBanned() && canAccessPrivateRoom(roomId)
+              && resource.data.get('uid', '') == request.auth.uid);
+      }
+    }
+
+    // =========================================================================
+    // 1'E 1 ÖZEL MESAJLAR / DM (Admin denetim için tümünü görebilir)
+    // =========================================================================
+    match /direct_chats/{chatId} {
+      // Tekil okuma: var olmayan sohbeti açmadan önce kontrol (resource == null) yalnızca chatId içinde kendi UID'si varsa
+      allow get: if isAdmin()
+        || (isAuthenticated() && isNotBanned()
+            && (
+              (resource == null && request.auth.uid in chatId.split('__'))
+              || (resource != null
+                  && resource.data.get('participants', []) is list
+                  && request.auth.uid in resource.data.get('participants', []))
+            ));
+
+      // Liste sorgusu: where("participants", "array-contains", uid) ile uyumlu
+      allow list: if isAdmin()
+        || (isAuthenticated() && isNotBanned()
+            && request.auth.uid in resource.data.participants);
+
+      allow create: if isAuthenticated()
+        && isNotBanned()
+        && isPremium()
+        && isValidDirectChatCreate(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && isNotBanned()
+        && (
+          (isAdmin() && areImmutableFieldsUnchanged(['participants', 'createdAt']) && isValidLastMessageUpdate(request.resource.data))
+          || (
+            resource.data.get('participants', []) is list
+            && request.auth.uid in resource.data.get('participants', [])
+            && isNotMuted()
+            && hasAcceptedRules()
+            && areImmutableFieldsUnchanged(['participants', 'createdAt'])
+            && isValidLastMessageUpdate(request.resource.data)
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin()
+          || (isAuthenticated() && isNotBanned() && isDirectChatParticipant(chatId));
+
+        allow create: if isAuthenticated()
+          && isNotBanned()
+          && isNotMuted()
+          && hasAcceptedRules()
+          && (isAdmin() || isDirectChatParticipant(chatId))
+          && isValidMessageCreate(request.resource.data);
+
+        allow update: if isAuthenticated()
+          && isNotBanned()
+          && (
+            (isAdmin() && isValidMessageAdminUpdate(request.resource.data))
+            || ((isAdmin() || isDirectChatParticipant(chatId)) && isValidSupportUpdate())
+          );
+
+        allow delete: if isAdmin()
+          || (isAuthenticated() && isNotBanned() && isDirectChatParticipant(chatId)
+              && resource.data.get('uid', '') == request.auth.uid);
+      }
+    }
+
+    // =========================================================================
+    // VARSAYILAN RED (Default Deny)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

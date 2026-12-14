@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4F8F6" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>Dünya İçin Temiz Nefes — Sigarasız Yaşam Topluluğu</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- ===================================================================== -->
+  <!-- 1. GİRİŞ / MİSAFİR KATILIM EKRANI                                     -->
+  <!-- ===================================================================== -->
+  <section id="auth-screen" class="auth-screen" aria-label="Giriş Ekranı">
+    <div class="auth-scroll-inner">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <rect width="48" height="48" rx="16" fill="url(#logoGrad)" />
+              <path d="M14 29.5C14 22 20.2 15.2 32 14C32 25.2 26.2 32.5 17.2 32.5C16 32.5 15 32.2 14 31.8" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M14.2 33.2C18.2 29.2 22.6 25.4 27.6 22.4" stroke="#CCFBF1" stroke-width="2.4" stroke-linecap="round"/>
+              <defs>
+                <linearGradient id="logoGrad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#0B8F6C"/>
+                  <stop offset="1" stop-color="#0D7485"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <h1>Dünya İçin Temiz Nefes</h1>
+          <p class="auth-subtitle">Sigarayı bırakma yolculuğunda sade, güvenli ve gerçek zamanlı topluluk desteği.</p>
+          <span id="auth-mode-pill" class="mode-pill mode-live">Firebase Bağlanıyor...</span>
+        </div>
+
+        <!-- Gerçek Bağlantı / Yapılandırma Hatası Uyarısı (Asla sahte veri gösterilmez) -->
+        <div id="auth-error-banner" class="auth-error-banner hidden" role="alert"></div>
+
+        <div class="auth-highlights" aria-hidden="true">
+          <span class="highlight-chip">💬 Canlı Sohbet</span>
+          <span class="highlight-chip">🏅 Rozetler</span>
+          <span class="highlight-chip">🌬️ Nefes Rehberi</span>
+          <span class="highlight-chip">👑 Özel Odalar</span>
+        </div>
+
+        <!-- Giriş Yöntemi Seçici -->
+        <div class="segmented-control" role="tablist" aria-label="Giriş yöntemi">
+          <button type="button" class="seg-btn active" data-auth-mode="guest" role="tab" aria-selected="true">
+            Misafir Girişi
+          </button>
+          <button type="button" class="seg-btn" data-auth-mode="email" role="tab" aria-selected="false">
+            E-posta ile
+          </button>
+        </div>
+
+        <!-- Misafir / Hızlı Giriş Formu -->
+        <form id="form-quick-auth" class="auth-form" autocomplete="off">
+          <div class="field">
+            <div class="field-label-row">
+              <label for="quick-nickname">Takma Adın</label>
+              <button type="button" id="btn-random-nick" class="inline-action-link">🎲 Rastgele üret</button>
+            </div>
+            <input
+              type="text"
+              id="quick-nickname"
+              name="nickname"
+              maxlength="24"
+              minlength="2"
+              placeholder="Örn: TemizNefes, Deniz..."
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="quick-days">
+              Kaç Gündür Sigarasızsın?
+              <span class="label-opt">(İsteğe bağlı)</span>
+            </label>
+            <input
+              type="number"
+              id="quick-days"
+              name="days"
+              min="0"
+              max="9999"
+              inputmode="numeric"
+              placeholder="Örn: 0 (bugün başladım) veya 14"
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-quick-submit">
+            <span>Topluluğa Katıl</span>
+            <svg class="icon-sm" viewBox="0 0 20 20" fill="none"><path d="M4.5 10h11m0 0-4.2-4.2M15.5 10l-4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+
+          <button type="button" id="btn-instant-guest" class="btn btn-soft btn-block">
+            <span>İsim Yazmadan Misafir Olarak Gir</span>
+          </button>
+        </form>
+
+        <!-- E-posta / Şifre Giriş & Kayıt Formu -->
+        <form id="form-email-auth" class="auth-form hidden" autocomplete="on">
+          <div class="sub-switch">
+            <button type="button" class="sub-switch-btn active" data-email-action="login">Giriş Yap</button>
+            <button type="button" class="sub-switch-btn" data-email-action="register">Yeni Hesap Oluştur</button>
+          </div>
+
+          <div id="email-register-fields" class="stack-sm hidden">
+            <div class="field">
+              <label for="email-nickname">Takma Ad</label>
+              <input type="text" id="email-nickname" maxlength="24" placeholder="Toplulukta görünecek adın" />
+            </div>
+            <div class="field">
+              <label for="email-days">Sigarasız Gün <span class="label-opt">(İsteğe bağlı)</span></label>
+              <input type="number" id="email-days" min="0" max="9999" inputmode="numeric" placeholder="Örn: 7" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="auth-email">E-posta Adresi</label>
+            <input type="email" id="auth-email" autocomplete="email" placeholder="ornek@posta.com" required />
+          </div>
+
+          <div class="field">
+            <label for="auth-password">Şifre</label>
+            <input type="password" id="auth-password" minlength="6" autocomplete="current-password" placeholder="En az 6 karakter" required />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-email-submit">
+            <span>Giriş Yap</span>
+          </button>
+        </form>
+
+        <p class="auth-footnote">Firebase Authentication ile güvenli giriş. Rol ve Premium yetkileri sunucu kurallarıyla korunur.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 2. ANA UYGULAMA KABUĞU (Sade, Ferah, Geniş Sohbet Alanı)              -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="app-shell hidden">
+
+    <!-- Tek Satır Sade Üst Başlık -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="header-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="11" fill="url(#hdrGrad)" />
+            <path d="M10.5 22C10.5 16.8 15 12 23.5 11C23.5 19 19.3 24.3 12.8 24.3C12 24.3 11.2 24.1 10.5 23.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M10.5 24.8C13.4 21.8 16.6 19.2 20.2 17" stroke="#CCFBF1" stroke-width="1.9" stroke-linecap="round"/>
+            <defs>
+              <linearGradient id="hdrGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#0B8F6C"/>
+                <stop offset="1" stop-color="#0D7485"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="header-titles">
+          <div class="header-title-row">
+            <span class="app-title">Temiz Nefes</span>
+            <span id="connection-badge" class="conn-badge" title="Çevrimiçi üye sayısı">
+              <span class="conn-dot"></span>
+              <span id="online-count-label">1</span>
+            </span>
+          </div>
+          <span id="header-subtitle" class="header-subtitle">Sigarasız Yaşam Topluluğu</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- Tek Dokunuş Kriz Anı / Nefes Egzersizi -->
+        <button type="button" id="btn-open-craving" class="craving-mini-btn" title="Sigara İsteği — Nefes Egzersizi" aria-label="Nefes Egzersizi">
+          <span aria-hidden="true">🌬️</span>
+          <span class="hide-sm">Nefes</span>
+        </button>
+
+        <!-- Rozetlerim & Günlük Yemin -->
+        <button type="button" id="btn-open-badges" class="icon-btn badge-icon-btn" title="Rozetlerim ve Günlük Yemin" aria-label="Rozetlerim">
+          <span id="header-badge-icon" aria-hidden="true">🏅</span>
+        </button>
+
+        <!-- Topluluk Kuralları Kalkan İkonu -->
+        <button type="button" id="btn-open-rules" class="icon-btn rules-shield-btn" title="Topluluk Kuralları" aria-label="Topluluk Kuralları">
+          <svg class="icon-sm" viewBox="0 0 20 20" fill="none"><path d="M10 2.5 4 5v4.5c0 4 2.5 7 6 8 3.5-1 6-4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m7.6 10.2 1.6 1.6 3.4-3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+
+        <!-- Admin Paneli Butonu (Sadece Admin) -->
+        <button type="button" id="btn-admin-panel" class="icon-pill-btn admin-pill hidden" title="Yönetim ve Denetim Paneli" aria-label="Yönetim Paneli">
+          <svg class="icon-sm" viewBox="0 0 20 20" fill="none"><path d="M10 2.5 4 5v4.5c0 4 2.5 7 6 8 3.5-1 6-4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <span class="hide-md">Yönetim</span>
+          <span id="admin-ban-badge" class="mini-count hidden">0</span>
+        </button>
+
+        <!-- Profil Avatarı (Tema & Ayarlar içeride) -->
+        <button type="button" id="btn-profile" class="profile-chip" title="Profilim ve Ayarlar" aria-label="Profilim">
+          <span id="header-avatar" class="avatar-xs">T</span>
+          <span id="header-nickname" class="profile-chip-name hide-md">Üye</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- İnce Motivasyon / Duyuru Bandı -->
+    <div id="announcement-bar" class="announcement-bar" role="status">
+      <div class="announcement-content">
+        <span class="announcement-icon" id="announcement-icon" aria-hidden="true">🌿</span>
+        <p id="announcement-text" class="announcement-text">Her temiz nefes yeni bir başlangıçtır. Zorlandığın an nefes egzersizini aç veya yaz.</p>
+      </div>
+      <button type="button" id="btn-announcement-next" class="announcement-action" title="Sonraki motivasyon">
+        <svg class="icon-xs" viewBox="0 0 20 20" fill="none"><path d="M7.5 5 12.5 10l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+
+    <!-- İki Temel Sekme: Genel Sohbet & Topluluk / Üyeler -->
+    <nav class="main-tabs" role="tablist" aria-label="Ana sekmeler">
+      <button type="button" class="tab-btn active" id="tab-chat" data-tab="chat" role="tab" aria-selected="true">
+        <svg class="icon-sm" viewBox="0 0 20 20" fill="none"><path d="M4.5 14.5 3 17.5l3.8-.9A7.3 7.3 0 1 0 4.5 14.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span>Genel Sohbet</span>
+        <span id="unread-badge" class="tab-badge hidden">0</span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-members" data-tab="members" role="tab" aria-selected="false">
+        <svg class="icon-sm" viewBox="0 0 20 20" fill="none"><path d="M13.5 16.5v-1a3 3 0 0 0-3-3h-4a3 3 0 0 0-3 3v1m13.5 0v-1a3 3 0 0 0-2.2-2.9M12.5 4.2a3 3 0 0 1 0 5.6M8.5 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Topluluk / Üyeler</span>
+        <span id="members-count-badge" class="tab-count">0</span>
+      </button>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- SEKME 1: SOHBET (Genel Oda • Premium Oda • Özel Odalar & DM)        -->
+    <!-- =================================================================== -->
+    <main id="view-chat" class="tab-view active" role="tabpanel" aria-labelledby="tab-chat">
+
+      <!-- Minimal 3'lü Oda Seçici -->
+      <div class="room-switcher room-switcher-3" role="tablist" aria-label="Sohbet odaları">
+        <button type="button" class="room-btn active" id="room-general" data-room="general" role="tab" aria-selected="true">
+          <span>💬 Genel</span>
+        </button>
+        <button type="button" class="room-btn room-btn-premium" id="room-premium" data-room="premium" role="tab" aria-selected="false">
+          <span>👑 Premium</span>
+          <span id="premium-room-lock" class="room-lock-tag" aria-hidden="true">🔒</span>
+          <span id="premium-unread-badge" class="tab-badge badge-gold hidden">0</span>
+        </button>
+        <button type="button" class="room-btn room-btn-private" id="room-private-hub" data-room="private_hub" role="tab" aria-selected="false">
+          <span>🔐 Özel &amp; DM</span>
+          <span id="private-hub-count" class="room-mini-count hidden">0</span>
+        </button>
+      </div>
+
+      <!-- Aktif Özel Oda / 1'e 1 Özel Mesaj Üst Şeridi -->
+      <div id="private-chat-header" class="private-chat-header hidden">
+        <button type="button" id="btn-exit-private-chat" class="icon-pill-sm" aria-label="Özel listeye dön">
+          ← Geri
+        </button>
+        <div class="private-chat-title-wrap">
+          <strong id="private-chat-title">Özel Sohbet</strong>
+          <span id="private-chat-meta" class="muted-small">Özel Oda</span>
+        </div>
+        <div class="private-chat-actions">
+          <span id="admin-spy-badge" class="admin-badge hidden">👁️ Denetim</span>
+          <button type="button" id="btn-copy-room-code" class="copy-chip hidden" title="Oda davet kodunu kopyala">
+            <code id="active-room-code">—</code>
+            <span>Kopyala</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Premium Oda Kilit Ekranı -->
+      <div id="premium-lock-gate" class="premium-gate hidden">
+        <div class="premium-gate-card">
+          <div class="premium-crown-emblem" aria-hidden="true">👑</div>
+          <h2>Premium Üyelere Özel Alan</h2>
+          <p class="muted-text"><strong>Premium Oda</strong>, <strong>Özel Oda Açma</strong> ve <strong>1'e 1 Özel Mesaj</strong> ayrıcalıkları Premium üyeler ve yöneticiler içindir.</p>
+
+          <ul class="premium-perks">
+            <li><span>👑</span><span>Sadece Premium üyelere özel sakin sohbet odası</span></li>
+            <li><span>✉️</span><span>Topluluktaki üyelerle birebir özel mesajlaşma (DM)</span></li>
+            <li><span>🚪</span><span>Şifreli veya davet kodlu kendi özel odanı kurma</span></li>
+          </ul>
+
+          <div class="premium-code-box">
+            <span class="info-label">👑 Premium Yetkisi Nasıl Açılır?</span>
+            <span class="muted-small">Güvenlik gereği Premium yetkisi (<code>isPremium: true</code>) yalnızca yönetici tarafından hesabınıza tanımlanır. Profilim ekranından kullanıcı ID'nizi (UID) kopyalayıp yöneticiyle paylaşabilirsiniz.</span>
+          </div>
+
+          <button type="button" id="btn-back-general-room" class="btn btn-soft btn-block">💬 Genel Odaya Dön</button>
+        </div>
+      </div>
+
+      <!-- Özel Odalar & 1'e 1 Özel Mesajlar (DM) Merkezi -->
+      <div id="private-hub-view" class="private-hub hidden">
+        <div class="private-hub-actions">
+          <button type="button" id="btn-open-create-room" class="btn btn-gold btn-sm">
+            <span>➕ Özel Oda Aç</span>
+          </button>
+          <button type="button" id="btn-open-join-room" class="btn btn-soft btn-sm">
+            <span>🔑 Kodla Katıl</span>
+          </button>
+        </div>
+
+        <!-- 1'e 1 Özel Mesajlar (DM) Listesi -->
+        <div class="hub-section">
+          <div class="section-row">
+            <h3>✉️ Özel Mesajlar (DM)</h3>
+            <button type="button" id="btn-new-dm-from-hub" class="inline-action-link">+ Üyelerden Seç</button>
+          </div>
+          <div id="dm-list" class="hub-list">
+            <div class="empty-mini">Henüz özel mesajlaşman yok. Premium üye isen Üyeler sekmesinden dilediğin kişiye mesaj atabilirsin.</div>
+          </div>
+        </div>
+
+        <!-- Özel Odalar Listesi -->
+        <div class="hub-section">
+          <div class="section-row">
+            <h3>🚪 Özel Odalar</h3>
+            <span id="private-rooms-count-label" class="muted-small">0 oda</span>
+          </div>
+          <div id="private-rooms-list" class="hub-list">
+            <div class="empty-mini">Henüz katıldığın bir özel oda yok. Yeni oda açabilir veya davet koduyla katılabilirsin.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canlı Mesaj Akışı -->
+      <div id="chat-messages" class="chat-messages" aria-live="polite">
+        <div class="chat-loading">Mesajlar yükleniyor...</div>
+      </div>
+
+      <!-- Aşağı Kaydır Butonu -->
+      <button type="button" id="btn-scroll-bottom" class="scroll-bottom-btn hidden" aria-label="En son mesaja git">
+        <span id="scroll-bottom-text">Yeni mesajlar</span>
+        <svg class="icon-xs" viewBox="0 0 20 20" fill="none"><path d="M10 4.5v11m0 0-4-4m4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+
+      <!-- Yanıt Önizleme Şeridi -->
+      <div id="reply-bar" class="reply-bar hidden">
+        <div class="reply-bar-info">
+          <span class="reply-bar-label">Yanıtlanıyor: <strong id="reply-bar-author"></strong></span>
+          <span id="reply-bar-text" class="reply-bar-text"></span>
+        </div>
+        <button type="button" id="btn-cancel-reply" class="icon-btn-sm" aria-label="Yanıtı iptal et">✕</button>
+      </div>
+
+      <!-- Kurallar Onay / Susturma Kilidi Şeridi -->
+      <div id="composer-lock-bar" class="composer-lock-bar hidden" role="status">
+        <span id="composer-lock-text" class="composer-lock-text">Mesaj yazabilmek için Topluluk Kurallarını onaylamanız gerekir.</span>
+        <button type="button" id="btn-composer-open-rules" class="btn btn-primary btn-sm">Kuralları Onayla</button>
+      </div>
+
+      <!-- Mesaj Yazma Çubuğu -->
+      <footer id="chat-composer" class="chat-composer">
+        <button type="button" id="btn-open-sos" class="sos-chip-btn" title="Kriz Anı — Nefes Egzersizi ve Destek">
+          <span aria-hidden="true">🌬️</span>
+        </button>
+
+        <div class="composer-input-wrap">
+          <textarea
+            id="chat-input"
+            rows="1"
+            maxlength="500"
+            placeholder="Bir mesaj yaz..."
+            aria-label="Mesaj yaz"
+          ></textarea>
+          <span id="char-counter" class="char-counter hidden">0/500</span>
+        </div>
+
+        <button type="button" id="btn-send-msg" class="send-btn" title="Gönder" aria-label="Mesaj Gönder" disabled>
+          <svg class="icon-sm" viewBox="0 0 20 20" fill="none"><path d="M17.5 3.2 9.2 11.5m8.3-8.3-5.2 14.3-3.1-6-6-3.1L17.5 3.2Z" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </footer>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- SEKME 2: TOPLULUK / ÜYELER                                          -->
+    <!-- =================================================================== -->
+    <section id="view-members" class="tab-view" role="tabpanel" aria-labelledby="tab-members">
+      <div class="members-toolbar">
+        <div class="search-box">
+          <svg class="icon-sm search-icon" viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.8"/><path d="m13.5 13.5 3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input type="search" id="member-search" placeholder="Üye ara..." autocomplete="off" />
+        </div>
+        <div class="filter-pills">
+          <button type="button" class="filter-pill active" data-member-filter="all">Tümü</button>
+          <button type="button" class="filter-pill" data-member-filter="online">Çevrimiçi</button>
+          <button type="button" class="filter-pill" data-member-filter="premium">👑 Premium</button>
+        </div>
+      </div>
+
+      <div id="members-list" class="members-list">
+        <!-- Üyeler dinamik olarak render edilir -->
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 3. MODALLAR                                                           -->
+  <!-- ===================================================================== -->
+
+  <!-- ÖZEL ODA OLUŞTUR MODALI (Premium & Admin) -->
+  <div id="modal-create-room" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="create-room-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="create-room-title">🚪 Yeni Özel Oda Aç</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-create-room" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-create-room" class="stack-md">
+          <div class="field">
+            <label for="new-room-name">Oda Adı</label>
+            <input type="text" id="new-room-name" maxlength="36" minlength="2" placeholder="Örn: Gece Nöbeti, İlk Hafta Grubu..." required />
+          </div>
+          <div class="field">
+            <label for="new-room-desc">Kısa Açıklama <span class="label-opt">(İsteğe bağlı)</span></label>
+            <input type="text" id="new-room-desc" maxlength="90" placeholder="Örn: Akşam sigara isteğine karşı birlikte destek" />
+          </div>
+          <div class="field">
+            <label for="new-room-code">Davet Kodu <span class="label-opt">(Otomatik üretilir veya özel yazın)</span></label>
+            <input type="text" id="new-room-code" maxlength="16" placeholder="Örn: NFS-482" />
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="new-room-open-premium" />
+            <span>Tüm Premium üyeler kodsuz katılabilsin</span>
+          </label>
+          <button type="submit" class="btn btn-gold btn-block">👑 Özel Odayı Oluştur</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- DAVET KODU İLE ÖZEL ODAYA KATIL MODALI -->
+  <div id="modal-join-room" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="join-room-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="join-room-title">🔑 Özel Odaya Katıl</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-join-room" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-join-room" class="stack-md">
+          <p class="muted-text">Bir Premium üyenin paylaştığı özel oda davet kodunu aşağıya girerek odaya katılabilirsin.</p>
+          <div class="field">
+            <label for="join-room-code-input">Oda Davet Kodu</label>
+            <input type="text" id="join-room-code-input" maxlength="16" placeholder="Örn: NFS-482" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Odaya Katıl</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROZETLERİM & GÜNLÜK TEMİZ NEFES YEMİNİ MODALI -->
+  <div id="modal-badges" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="badges-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="badges-modal-title">🏅 Rozetlerim &amp; Günlük Söz</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-badges" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <!-- Günlük Temiz Nefes Yemini Kartı -->
+        <div class="pledge-card" id="pledge-card">
+          <div class="pledge-info">
+            <strong id="pledge-title">🌿 Bugünkü Temiz Nefes Sözün</strong>
+            <span id="pledge-sub" class="muted-small">Kendine bugünü sigarasız geçireceğine söz ver.</span>
+          </div>
+          <button type="button" id="btn-daily-pledge" class="btn btn-primary btn-sm">Bugün İçmeyeceğim ✓</button>
+        </div>
+
+        <!-- Mevcut Seviye Özeti -->
+        <div class="badge-hero-card">
+          <div class="badge-hero-top">
+            <div class="badge-hero-emblem" id="badge-hero-icon">🌱</div>
+            <div class="badge-hero-info">
+              <span class="badge-hero-kicker" id="badge-hero-days">Sigarasız Gün Belirlenmedi</span>
+              <h3 id="badge-hero-name">İlk Adım Yolcusu</h3>
+              <p id="badge-hero-desc">Sigarasız gün sayını girerek rozetlerini açabilir ve toplulukla paylaşabilirsin.</p>
+            </div>
+          </div>
+          <div class="badge-progress-wrap">
+            <div class="badge-progress-labels">
+              <span id="badge-next-label">Sonraki hedef: 1. Gün</span>
+              <span id="badge-unlocked-count">0 / 9 Rozet</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="badge-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="badge-hero-actions">
+            <button type="button" id="btn-quick-set-days" class="btn btn-soft btn-sm">Gün Sayımı Güncelle</button>
+            <button type="button" id="btn-share-badge" class="btn btn-primary btn-sm">🎉 Sohbette Paylaş</button>
+          </div>
+        </div>
+
+        <div id="badges-grid" class="badges-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KRİZ ANI & 3 MODLU NEFES EGZERSİZİ MERKEZİ -->
+  <div id="modal-sos" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sos-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="sos-modal-title">🌬️ Kriz Anı — Nefes Egzersizi</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-sos" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <p class="muted-text">Sigara isteği dalga gibidir; ortalama <strong>3–5 dakika</strong> içinde söner. Bir teknik seçip ritme eşlik et:</p>
+
+        <div class="breath-modes" role="tablist" aria-label="Nefes teknikleri">
+          <button type="button" class="breath-mode-btn active" data-breath-mode="478">
+            <strong>4-7-8</strong>
+            <span>Derin Sakinlik</span>
+          </button>
+          <button type="button" class="breath-mode-btn" data-breath-mode="box">
+            <strong>4-4-4-4</strong>
+            <span>Kutu Nefesi</span>
+          </button>
+          <button type="button" class="breath-mode-btn" data-breath-mode="calm">
+            <strong>3-3-6</strong>
+            <span>Hızlı Ferahlık</span>
+          </button>
+        </div>
+
+        <div class="breath-studio">
+          <div class="breath-stage">
+            <div class="breath-halo" id="breath-halo"></div>
+            <div class="breath-circle" id="breath-circle">
+              <span id="breath-phase" class="breath-phase-label">Hazır</span>
+              <strong id="breath-count" class="breath-count-num">4-7-8</strong>
+            </div>
+          </div>
+          <p id="breath-guidance" class="breath-guidance">Başlamak için aşağıdaki butona dokun ve omuzlarını gevşet.</p>
+          <div class="breath-controls">
+            <button type="button" id="btn-breath-toggle" class="btn btn-primary">Nefes Egzersizini Başlat</button>
+            <span id="breath-cycle-pill" class="cycle-pill">0 tur tamamlandı</span>
+          </div>
+        </div>
+
+        <div class="craving-tips-box">
+          <span class="tips-title">⚡ Kriz Anında 3 Hızlı Adım</span>
+          <div class="tips-list">
+            <div class="tip-item"><span>💧</span><span>Büyük bir bardak soğuk suyu yudum yudum iç.</span></div>
+            <div class="tip-item"><span>🪟</span><span>Pencereyi aç veya bulunduğun ortamdan 2 dakika uzaklaş.</span></div>
+            <div class="tip-item"><span>💬</span><span>İstek geçmiyorsa hemen topluluğa yaz, seni bekleyenler var.</span></div>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="stack-sm">
+          <div class="field">
+            <label for="sos-custom-note">Topluluktan Destek İste <span class="label-opt">(İsteğe bağlı not)</span></label>
+            <input type="text" id="sos-custom-note" maxlength="160" placeholder="Örn: Kahve içince canım çok çekti, biraz desteğe ihtiyacım var..." />
+          </div>
+          <button type="button" id="btn-send-sos" class="btn btn-warm btn-block">
+            💚 Sohbette Destek Çağrısı Paylaş
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROFİL VE AYARLAR MODALI -->
+  <div id="modal-profile" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="profile-modal-title">Profilim &amp; Ayarlar</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-profile" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <form id="form-profile-edit" class="stack-sm">
+          <div class="field">
+            <label for="edit-nickname">Takma Ad</label>
+            <input type="text" id="edit-nickname" maxlength="24" minlength="2" required />
+          </div>
+          <div class="field">
+            <label for="edit-photo-url">Profil Fotoğrafı URL <span class="label-opt">(İsteğe bağlı)</span></label>
+            <input type="url" id="edit-photo-url" maxlength="500" placeholder="https://ornek.com/avatar.jpg" />
+          </div>
+          <div class="field">
+            <label for="edit-days">Sigarasız Gün Sayısı <span class="label-opt">(Rozetinizi günceller)</span></label>
+            <input type="number" id="edit-days" min="0" max="9999" inputmode="numeric" placeholder="Boş bırakırsanız gizlenir" />
+          </div>
+          <div class="field">
+            <label for="edit-motto">Kısa Motivasyon Sözün <span class="label-opt">(İsteğe bağlı)</span></label>
+            <input type="text" id="edit-motto" maxlength="70" placeholder="Örn: Her temiz nefes bir zafer!" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Değişiklikleri Kaydet</button>
+        </form>
+
+        <hr class="divider" />
+
+        <!-- Görünüm / Tema Ayarı (Üst barı sadeleştirmek için Profil içine taşındı) -->
+        <div class="info-box">
+          <div class="info-row">
+            <span class="info-label">Görünüm Teması</span>
+            <button type="button" id="btn-theme-toggle" class="theme-toggle-pill" aria-label="Tema Değiştir">
+              <svg id="icon-moon" class="icon-xs" viewBox="0 0 20 20" fill="none"><path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+              <svg id="icon-sun" class="icon-xs hidden" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M10 2.5v2m0 11v2M2.5 10h2m11 0h2m-12.3-5.3 1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              <span id="theme-toggle-label">Koyu Moda Geç</span>
+            </button>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Mesaj Bildirim Sesi</span>
+            <button type="button" id="btn-sound-toggle" class="theme-toggle-pill" aria-label="Bildirim Sesini Aç veya Kapat">
+              <span id="sound-toggle-label">🔔 Açık</span>
+            </button>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Push Bildirimleri (FCM)</span>
+            <button type="button" id="btn-push-enable" class="theme-toggle-pill" aria-label="Push Bildirim İzni">
+              <span id="push-status-label">İzin İste</span>
+            </button>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Kullanıcı ID (UID)</span>
+            <button type="button" id="btn-copy-uid" class="copy-chip" title="UID Kopyala">
+              <code id="profile-uid-val">—</code>
+              <span>Kopyala</span>
+            </button>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Bağlantı Modu</span>
+            <span id="profile-mode-val" class="info-value">Canlı Firebase</span>
+          </div>
+        </div>
+
+        <!-- Hesap Yetki ve Üyelik Durumu (Salt Okunur — Firestore Security Rules ile korunur) -->
+        <div class="admin-activate-box" id="profile-premium-section">
+          <div class="admin-activate-header">
+            <span class="info-label">👑 Üyelik Seviyesi</span>
+            <span id="profile-premium-status" class="status-pill">Standart Üye</span>
+          </div>
+          <div class="admin-activate-header">
+            <span class="info-label">🛡️ Hesap Rolü</span>
+            <span id="profile-admin-status" class="status-pill">user</span>
+          </div>
+          <p class="muted-small">Güvenlik gereği <code>role</code> ve <code>isPremium</code> yetkileri yalnızca Firestore / Yönetici tarafından tanımlanır.</p>
+        </div>
+
+        <!-- Kişisel Engelleme Listesi -->
+        <div class="admin-activate-box" id="profile-blocked-section">
+          <div class="admin-activate-header">
+            <span class="info-label">🚫 Engellediğim Kullanıcılar</span>
+            <span id="profile-blocked-count" class="muted-small">0 kişi</span>
+          </div>
+          <div id="profile-blocked-list" class="banned-list">
+            <div class="empty-mini">Engellediğiniz kullanıcı bulunmuyor.</div>
+          </div>
+        </div>
+
+        <!-- KVKK ve Gizlilik Politikası Özeti -->
+        <div class="legal-summary-box">
+          <strong class="legal-summary-title">🔒 Gizlilik Politikası ve KVKK Aydınlatma Metni</strong>
+          <p class="legal-summary-text">Uygulamaya kayıt olurken paylaştığınız e-posta adresi, kullanıcı adı, bırakma tarihi ve sohbet içerikleri; yalnızca uygulama hizmetlerinin sunulması, hesap güvenliğinin sağlanması ve topluluk kurallarının işletilmesi amacıyla güvenli bulut altyapısında (Google Firebase) saklanmaktadır. Verileriniz reklam amacıyla üçüncü taraflarla paylaşılmaz ve satılmaz. Hesabınızı ve verilerinizi istediğiniz zaman uygulama içinden silebilirsiniz.</p>
+          <button type="button" id="btn-profile-open-rules" class="text-link-muted">Yasal Uyarı ve Topluluk Kurallarını Görüntüle</button>
+        </div>
+
+        <button type="button" id="btn-logout" class="btn btn-soft btn-block">Çıkış Yap</button>
+        <button type="button" id="btn-delete-account" class="btn btn-danger-outline btn-block">🗑️ Hesabımı ve Verilerimi Kalıcı Olarak Sil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HESAP VE VERİLERİ KALICI SİLME ONAY MODALI (KVKK & Google Play) -->
+  <div id="modal-delete-account" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="delete-acc-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="delete-acc-title" class="text-danger">Hesabı Kalıcı Olarak Sil</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-delete-account" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <p class="muted-text"><strong>Bu işlem geri alınamaz.</strong> Onayladığınızda KVKK ve Google Play veri silme politikaları gereği aşağıdaki verileriniz kalıcı olarak silinir:</p>
+        <ul class="rules-list">
+          <li><span class="rule-num">!</span><span>Firestore profil kaydınız (takma ad, bırakma günü, engelleme listesi)</span></li>
+          <li><span class="rule-num">!</span><span>Sohbet odalarındaki mesajlarınız ve oturum bilgileriniz</span></li>
+          <li><span class="rule-num">!</span><span>Firebase Authentication hesabınız</span></li>
+        </ul>
+        <div class="modal-footer-actions">
+          <button type="button" class="btn btn-soft" data-close-modal="modal-delete-account">Vazgeç</button>
+          <button type="button" id="btn-confirm-delete-account" class="btn btn-danger">Evet, Kalıcı Olarak Sil</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMİN: BAN ONAY MODALI -->
+  <div id="modal-ban-confirm" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ban-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="ban-modal-title" class="text-danger">Kullanıcıyı Banla / Engelle</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-ban-confirm" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <div class="ban-target-card">
+          <strong id="ban-target-name">Kullanıcı</strong>
+          <span id="ban-target-meta" class="muted-small">UID: —</span>
+        </div>
+
+        <div class="field">
+          <label>Engelleme Nedeni</label>
+          <div class="reason-chips">
+            <button type="button" class="reason-chip active" data-reason="Küfür veya hakaret">Küfür / Hakaret</button>
+            <button type="button" class="reason-chip" data-reason="Spam veya reklam paylaşımı">Spam / Reklam</button>
+            <button type="button" class="reason-chip" data-reason="Topluluk kurallarına aykırı davranış">Kural İhlali</button>
+          </div>
+          <input type="text" id="ban-reason-input" maxlength="120" value="Küfür veya hakaret" placeholder="Özel sebep yazabilirsiniz..." />
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="ban-purge-messages" checked />
+          <span>Bu kullanıcının sohbet mesajlarını da sil</span>
+        </label>
+
+        <p class="warning-note">
+          Bu işlem kullanıcının hesabını ve cihaz bilgisini <code>banned_users</code> listesine ekler. Kullanıcının ekranı <strong>anında kilitlenir</strong> ve tekrar giriş yapamaz.
+        </p>
+
+        <div class="modal-footer-actions">
+          <button type="button" class="btn btn-soft" data-close-modal="modal-ban-confirm">Vazgeç</button>
+          <button type="button" id="btn-confirm-ban" class="btn btn-danger">Banla ve Kilitle</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMİN: YÖNETİM VE ÖZEL MESAJ / ODA DENETİM PANELİ MODALI -->
+  <div id="modal-admin" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="admin-modal-title">🛡️ Yönetim &amp; Denetim Paneli</h2>
+        <button type="button" class="icon-btn-sm" data-close-modal="modal-admin" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+
+        <!-- Admin Paneli Alt Sekmeleri -->
+        <div class="segmented-control" role="tablist">
+          <button type="button" class="seg-btn active" data-admin-tab="general">Genel &amp; Banlar</button>
+          <button type="button" class="seg-btn" data-admin-tab="oversight">👁️ Özel Odalar &amp; DM</button>
+        </div>
+
+        <!-- ADMIN SEKME 1: GENEL & BANLAR -->
+        <div id="admin-pane-general" class="stack-md">
+          <div class="admin-stats-grid admin-stats-4">
+            <div class="stat-mini">
+              <span class="stat-mini-val" id="admin-stat-users">0</span>
+              <span class="stat-mini-label">Üye</span>
+            </div>
+            <div class="stat-mini stat-gold">
+              <span class="stat-mini-val" id="admin-stat-premium">0</span>
+              <span class="stat-mini-label">Premium</span>
+            </div>
+            <div class="stat-mini">
+              <span class="stat-mini-val" id="admin-stat-msgs">0</span>
+              <span class="stat-mini-label">Mesaj</span>
+            </div>
+            <div class="stat-mini stat-danger">
+              <span class="stat-mini-val" id="admin-stat-bans">0</span>
+              <span class="stat-mini-label">Banlı</span>
+            </div>
+          </div>
+
+          <div class="admin-section">
+            <h3>Sabit Duyuru / Motivasyon Bandı</h3>
+            <div class="inline-form">
+              <input type="text" id="admin-announcement-input" maxlength="160" placeholder="Tüm üyelere görünecek duyuru yaz..." />
+              <button type="button" id="btn-save-announcement" class="btn btn-primary">Yayınla</button>
+            </div>
+            <button type="button" id="btn-clear-announcement" class="text-link-muted">Duyuruyu kaldır (otomatik motivasyonlara dön)</button>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="admin-section">
+            <div class="section-row">
+              <h3>Bildirilen Mesajlar</h3>
+              <span id="admin-reports-count-label" class="muted-small">0 bildirim</span>
+            </div>
+            <div id="admin-reports-list" class="banned-list">
+              <div class="empty-mini">Bekleyen şikayet bildirimi yok.</div>
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="admin-section">
+            <div class="section-row">
+              <h3>🔇 Susturulan Kullanıcılar</h3>
+              <span id="admin-muted-count-label" class="muted-small">0 kayıt</span>
+            </div>
+            <div id="admin-muted-list" class="banned-list">
+              <div class="empty-mini">Şu anda susturulmuş kullanıcı yok.</div>
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="admin-section">
+            <div class="section-row">
+              <h3>Banlanan Kullanıcılar (<code>banned_users</code>)</h3>
+              <span id="admin-banned-count-label" class="muted-small">0 kayıt</span>
+            </div>
+            <div id="admin-banned-list" class="banned-list">
+              <div class="empty-mini">Şu anda engellenmiş kullanıcı yok.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ADMIN SEKME 2: ÖZEL ODALAR & ÖZEL MESAJLAR DENETİMİ -->
+        <div id="admin-pane-oversight" class="stack-md hidden">
+          <p class="muted-text">Topluluk güvenliği için açılan tüm özel odaları ve birebir özel mesajlaşmaları buradan canlı olarak görüntüleyebilir ve denetleyebilirsiniz.</p>
+
+          <div class="admin-section">
+            <div class="section-row">
+              <h3>🚪 Tüm Özel Odalar</h3>
+              <span id="admin-all-rooms-count" class="muted-small">0 oda</span>
+            </div>
+            <div id="admin-all-rooms-list" class="banned-list">
+              <div class="empty-mini">Henüz oluşturulmuş özel oda yok.</div>
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="admin-section">
+            <div class="section-row">
+              <h3>✉️ Tüm Özel Mesajlaşmalar (DM)</h3>
+              <span id="admin-all-dms-count" class="muted-small">0 konuşma</span>
+            </div>
+            <div id="admin-all-dms-list" class="banned-list">
+              <div class="empty-mini">Henüz birebir özel mesajlaşma yok.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- İLK GİRİŞ YASAL ONAY, TOPLULUK KURALLARI VE KVKK MODALI -->
+  <div id="modal-rules" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rules-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="rules-modal-title">🛡️ Yasal Uyarı, Kurallar ve KVKK</h2>
+        <button type="button" id="btn-close-rules" class="icon-btn-sm" data-close-modal="modal-rules" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+
+        <!-- A. Yasal Uyarı ve Tıbbi Sorumluluk Reddi -->
+        <div class="legal-section legal-medical">
+          <h3>⚕️ Yasal Uyarı ve Tıbbi Sorumluluk Reddi</h3>
+          <p><strong>Yasal Uyarı:</strong> Temiz Nefes yalnızca motivasyon, nefes egzersizi ve topluluk desteği amacıyla geliştirilmiştir. Uygulama içerisinde yer alan hiçbir içerik, mesaj veya öneri tıbbi tavsiye, teşhis veya tedavi yerine geçmez. Sağlık sorunlarınız ve sigarayı bırakma tedavileri için mutlaka bir doktora veya sağlık kuruluşuna danışınız.</p>
+        </div>
+
+        <!-- B. Topluluk Kuralları ve Kullanım Koşulları -->
+        <div class="legal-section">
+          <h3>📜 Topluluk Kuralları ve Kullanım Koşulları</h3>
+          <ul class="rules-list">
+            <li>
+              <span class="rule-num">1</span>
+              <span><strong>Siyaset ve Ayrımcılık Yasaktır:</strong> Siyasi tartışma, propaganda, ırk, dil, din veya etnik köken üzerinden ayrımcılık ve nefret söylemi kesinlikle yasaktır.</span>
+            </li>
+            <li>
+              <span class="rule-num">2</span>
+              <span><strong>+18 ve Hakaret Yasaktır:</strong> Müstehcen içerik, küfür, argo ve kişilik haklarına saldırı içeren paylaşımlar yasaktır.</span>
+            </li>
+            <li>
+              <span class="rule-num">3</span>
+              <span><strong>Reklam ve Link Yasaktır:</strong> Her türlü ticari tanıtım, internet sitesi bağlantısı, sosyal medya hesabı veya grup daveti paylaşımı yasaktır.</span>
+            </li>
+            <li>
+              <span class="rule-num">4</span>
+              <span><strong>Kişisel Gizlilik:</strong> Güvenliğiniz için telefon numarası, açık adres veya özel bilgilerinizi sohbet alanında paylaşmayınız.</span>
+            </li>
+            <li>
+              <span class="rule-num">5</span>
+              <span><strong>Moderasyon:</strong> Kurallara aykırı mesajlar silinir, ilgili hesaplar yöneticiler tarafından süreli veya kalıcı olarak susturulur/engellenir.</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- C. KVKK ve Gizlilik Politikası Özeti -->
+        <div class="legal-section legal-kvkk">
+          <h3>🔒 Gizlilik Politikası ve KVKK Aydınlatma Metni</h3>
+          <p>Uygulamaya kayıt olurken paylaştığınız e-posta adresi, kullanıcı adı, bırakma tarihi ve sohbet içerikleri; yalnızca uygulama hizmetlerinin sunulması, hesap güvenliğinin sağlanması ve topluluk kurallarının işletilmesi amacıyla güvenli bulut altyapısında (Google Firebase) saklanmaktadır. Verileriniz reklam amacıyla üçüncü taraflarla paylaşılmaz ve satılmaz. Hesabınızı ve verilerinizi istediğiniz zaman uygulama içinden silebilirsiniz.</p>
+        </div>
+
+        <div id="rules-accept-area" class="stack-sm">
+          <label class="checkbox-row rules-check-box">
+            <input type="checkbox" id="rules-agree-checkbox" />
+            <span>Yasal Uyarıyı, Topluluk Kurallarını ve KVKK Aydınlatma Metnini <strong>okudum ve kabul ediyorum.</strong></span>
+          </label>
+          <button type="button" id="btn-accept-rules" class="btn btn-primary btn-block" disabled>
+            Okudum ve Kabul Ediyorum ✓
+          </button>
+        </div>
+
+        <div id="rules-accepted-badge" class="rules-accepted-pill hidden">
+          ✅ Yasal uyarıyı, topluluk kurallarını ve KVKK metnini onayladınız.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 4. ANLIK BAN KİLİT EKRANI (LOCKOUT OVERLAY)                           -->
+  <!-- ===================================================================== -->
+  <div id="ban-lockout" class="ban-lockout hidden" role="alertdialog" aria-modal="true" aria-labelledby="ban-lockout-title">
+    <div class="ban-lockout-card">
+      <div class="ban-lockout-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="22" fill="#FEE2E2"/>
+          <path d="M24 13v13m0 5.5h.02" stroke="#DC2626" stroke-width="3.2" stroke-linecap="round"/>
+          <circle cx="24" cy="24" r="15" stroke="#DC2626" stroke-width="2.6"/>
+        </svg>
+      </div>
+      <h1 id="ban-lockout-title">Erişiminiz Kısıtlandı</h1>
+      <p class="ban-lockout-main">Topluluk kuralları gereği erişiminiz kısıtlandı.</p>
+      <p id="ban-lockout-reason" class="ban-lockout-reason hidden"></p>
+      <p id="ban-lockout-ref" class="ban-lockout-ref"></p>
+      <p class="ban-lockout-sub">Bir hata olduğunu düşünüyorsanız topluluk yöneticisi ile iletişime geçebilirsiniz.</p>
+    </div>
+  </div>
+
+  <!-- Bildirim (Toast) Alanı -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 5. SCRIPTS                                                            -->
+  <!-- ===================================================================== -->
+  <script src="js/firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js" defer></script>
+
+  <script src="js/moderation.js" defer></script>
+  <script src="js/backend.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

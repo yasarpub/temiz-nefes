@@ -1,0 +1,17 @@
+{
+  "name": "temiz-nefes-push-server",
+  "version": "1.0.0",
+  "description": "Dünya İçin Temiz Nefes — Render.com için Firebase Admin FCM Push Bildirim Sunucusu",
+  "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "firebase-admin": "^12.7.0"
+  }
+}

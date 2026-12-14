@@ -1,0 +1,41 @@
+# =============================================================================
+# HASSAS DOSYALAR, ANAHTARLAR VE ORTAM DEĞİŞKENLERİ (ASLA REPOYA GÖNDERİLMEZ)
+# =============================================================================
+.env
+.env.*
+!.env.example
+push-server/.env
+push-server/.env.*
+!push-server/.env.example
+
+# Firebase Admin Service Account & Mobil Gizli Yapılandırma Dosyaları
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+google-services.json
+GoogleService-Info.plist
+.firebase/
+firebase-debug.log
+firestore-debug.log
+
+# Android İmza Anahtarları (Keystore)
+*.keystore
+*.jks
+android-webview/debug.keystore
+
+# =============================================================================
+# BAĞIMLILIKLAR VE DERLEME ÇIKTILARI
+# =============================================================================
+node_modules/
+push-server/node_modules/
+android-webview/build/
+www/
+dist/*.apk
+dist/*.idsig
+*.log
+
+# İşletim Sistemi / IDE Geçici Dosyaları
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

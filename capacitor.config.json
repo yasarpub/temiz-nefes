@@ -1,0 +1,16 @@
+{
+  "appId": "com.dunya.temiznefestop",
+  "appName": "Temiz Nefes Topluluk",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#F6FAF8",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https",
+    "hostname": "appassets.androidplatform.net"
+  }
+}
