@@ -75,9 +75,25 @@ async function sendPushToTargets(targets, { title, body, data }) {
         data: Object.assign({ title, body }, data || {}),
         android: {
           priority: "high",
+          ttl: 3600 * 1000,
           notification: {
-            channelId: "temiz_nefes_messages",
-            sound: "default"
+            channelId: "temiz_nefes_messages_v2",
+            sound: "default",
+            priority: "high",
+            defaultSound: true,
+            defaultVibrateTimings: true,
+            visibility: "public"
+          }
+        },
+        apns: {
+          headers: {
+            "apns-priority": "10"
+          },
+          payload: {
+            aps: {
+              sound: "default",
+              badge: 1
+            }
           }
         },
         webpush: {
@@ -88,7 +104,9 @@ async function sendPushToTargets(targets, { title, body, data }) {
             icon: "/assets/icon-192.png",
             badge: "/assets/icon-192.png",
             tag: (data && data.room) || "temiz-nefes-msg",
-            renotify: true
+            renotify: true,
+            silent: false,
+            vibrate: [200, 100, 200]
           }
         }
       });

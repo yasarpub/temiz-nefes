@@ -11,6 +11,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,7 +43,9 @@ public class MainActivity extends Activity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + APP_HOST + "/assets/www/index.html";
-    private static final String NOTIF_CHANNEL_ID = "temiz_nefes_messages";
+    private static final String LEGACY_NOTIF_CHANNEL_ID = "temiz_nefes_messages";
+    private static final String NOTIF_CHANNEL_ID = "temiz_nefes_messages_v2";
+    private static final long[] VIBRATION_PATTERN = new long[]{0L, 220L, 110L, 220L};
     private static final int REQ_POST_NOTIFICATIONS = 4201;
 
     private WebView webView;
@@ -228,13 +232,28 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
+            try {
+                nm.deleteNotificationChannel(LEGACY_NOTIF_CHANNEL_ID);
+            } catch (Exception ignored) {}
+
             NotificationChannel ch = new NotificationChannel(
                     NOTIF_CHANNEL_ID,
                     "Topluluk Mesajları",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("Temiz Nefes sohbet ve destek bildirimleri");
+            ch.setDescription("Temiz Nefes sesli ve titreşimli sohbet bildirimleri");
+
+            Uri defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            ch.setSound(defaultSoundUri, audioAttrs);
+
             ch.enableVibration(true);
+            ch.setVibrationPattern(VIBRATION_PATTERN);
+            ch.enableLights(true);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             nm.createNotificationChannel(ch);
         }
     }
@@ -381,12 +400,18 @@ public class MainActivity extends Activity {
                     builder.setSmallIcon(R.mipmap.ic_launcher)
                             .setContentTitle(title != null && !title.isEmpty() ? title : "Temiz Nefes Topluluk")
                             .setContentText(body != null ? body : "Yeni mesaj")
+                            .setCategory(Notification.CATEGORY_MESSAGE)
+                            .setVisibility(Notification.VISIBILITY_PUBLIC)
                             .setAutoCancel(true)
                             .setContentIntent(pi);
 
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                        Uri defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                         //noinspection deprecation
-                        builder.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE);
+                        builder.setPriority(Notification.PRIORITY_HIGH)
+                                .setSound(defaultSoundUri)
+                                .setVibrate(VIBRATION_PATTERN)
+                                .setDefaults(Notification.DEFAULT_ALL);
                     }
 
                     nm.notify(++notifIdCounter, builder.build());

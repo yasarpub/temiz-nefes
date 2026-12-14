@@ -28,6 +28,8 @@ messaging.onBackgroundMessage((payload) => {
     badge: "./assets/icon-192.png",
     tag: data.room || "temiz-nefes-msg",
     renotify: true,
+    silent: false,
+    vibrate: [200, 100, 200],
     data: { url: "./index.html" }
   });
 });
