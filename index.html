@@ -571,14 +571,27 @@
         <button type="button" class="icon-btn-sm" data-close-modal="modal-profile" aria-label="Kapat">✕</button>
       </div>
       <div class="modal-body stack-md">
+        <!-- Profil Fotoğrafı Yükleme Alanı (Galeri / Kamera -> 400x400 JPEG -> Firebase Storage) -->
+        <div class="profile-avatar-uploader">
+          <button type="button" id="btn-avatar-upload" class="profile-avatar-btn" title="Profil fotoğrafı seç veya çek" aria-label="Profil fotoğrafı yükle">
+            <span id="profile-avatar-preview" class="profile-avatar-lg">T</span>
+            <span class="avatar-cam-badge" aria-hidden="true">📷</span>
+          </button>
+          <input type="file" id="profile-photo-input" accept="image/*" class="hidden" />
+          <div class="profile-avatar-actions">
+            <strong>Profil Fotoğrafı</strong>
+            <span id="profile-photo-status" class="muted-small">Fotoğraf seçmek veya çekmek için avatara dokun (maks. 400×400 JPEG).</span>
+            <div class="avatar-btn-row">
+              <button type="button" id="btn-trigger-photo" class="btn btn-soft btn-sm">📷 Fotoğraf Değiştir</button>
+              <button type="button" id="btn-remove-photo" class="text-link-muted hidden">Fotoğrafı kaldır</button>
+            </div>
+          </div>
+        </div>
+
         <form id="form-profile-edit" class="stack-sm">
           <div class="field">
             <label for="edit-nickname">Takma Ad</label>
             <input type="text" id="edit-nickname" maxlength="24" minlength="2" required />
-          </div>
-          <div class="field">
-            <label for="edit-photo-url">Profil Fotoğrafı URL <span class="label-opt">(İsteğe bağlı)</span></label>
-            <input type="url" id="edit-photo-url" maxlength="500" placeholder="https://ornek.com/avatar.jpg" />
           </div>
           <div class="field">
             <label for="edit-days">Sigarasız Gün Sayısı <span class="label-opt">(Rozetinizi günceller)</span></label>
@@ -935,6 +948,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js" defer></script>
 
   <script src="js/moderation.js" defer></script>

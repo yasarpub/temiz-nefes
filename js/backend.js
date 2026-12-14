@@ -113,6 +113,7 @@
       this.deviceId = getDeviceId();
       this.auth = null;
       this.db = null;
+      this.storage = null;
       this.currentUser = null;
       this._authActionInFlight = false;
       this.unsubscribers = [];
@@ -159,6 +160,7 @@
         }
         this.auth = window.firebase.auth();
         this.db = window.firebase.firestore();
+        this.storage = typeof window.firebase.storage === "function" ? window.firebase.storage() : null;
         try {
           this.db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
         } catch (_) {}
@@ -355,7 +357,9 @@
 
     async updateProfile({ nickname, smokeFreeDays, motto, photoURL }) {
       if (!this.ready || !this.currentUser) throw new Error("Aktif oturum bulunamadı.");
-      const safePhoto = sanitizePhotoUrl(photoURL);
+      const safePhoto = typeof photoURL === "string"
+        ? sanitizePhotoUrl(photoURL)
+        : (this.currentUser.photoURL || "");
       const safeDays = parseDays(smokeFreeDays);
       const safeMotto = String(motto || "").trim().slice(0, 70);
 
@@ -372,6 +376,59 @@
       this.currentUser.smokeFreeDays = safeDays;
       this.currentUser.motto = safeMotto;
       this.currentUser.photoURL = safePhoto;
+      return this.currentUser;
+    }
+
+    async uploadProfilePhoto(jpegBlob, onProgress) {
+      if (!this.ready || !this.currentUser) throw new Error("Aktif oturum bulunamadı.");
+      if (!this.storage) throw new Error("Firebase Storage SDK yüklenemedi.");
+      if (!jpegBlob || jpegBlob.size <= 0) throw new Error("Geçersiz görsel dosyası.");
+      if (jpegBlob.size >= 2 * 1024 * 1024) throw new Error("Görsel boyutu 2 MB sınırını aşıyor.");
+
+      const uid = this.currentUser.uid;
+      const ref = this.storage.ref().child(`profile_images/${uid}/avatar.jpg`);
+      const uploadTask = ref.put(jpegBlob, {
+        contentType: "image/jpeg",
+        cacheControl: "public, max-age=3600"
+      });
+
+      await new Promise((resolve, reject) => {
+        uploadTask.on(
+          "state_changed",
+          (snap) => {
+            if (typeof onProgress === "function" && snap.totalBytes > 0) {
+              const pct = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
+              onProgress(pct);
+            }
+          },
+          (err) => reject(err),
+          () => resolve()
+        );
+      });
+
+      const downloadUrl = await ref.getDownloadURL();
+      await this.db.collection("users").doc(uid).update({
+        photoURL: downloadUrl,
+        lastSeen: window.firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      this.currentUser.photoURL = downloadUrl;
+      return downloadUrl;
+    }
+
+    async removeProfilePhoto() {
+      if (!this.ready || !this.currentUser) throw new Error("Aktif oturum bulunamadı.");
+      const uid = this.currentUser.uid;
+      await this.db.collection("users").doc(uid).update({
+        photoURL: "",
+        lastSeen: window.firebase.firestore.FieldValue.serverTimestamp()
+      });
+      if (this.storage) {
+        try {
+          await this.storage.ref().child(`profile_images/${uid}/avatar.jpg`).delete();
+        } catch (_) {}
+      }
+      this.currentUser.photoURL = "";
       return this.currentUser;
     }
 

@@ -194,7 +194,94 @@
   function renderAvatarInner(nickname, photoURL) {
     const fallback = escapeHtml(getInitials(nickname));
     if (!photoURL) return fallback;
-    return `<img class="avatar-img" src="${escapeHtml(photoURL)}" alt="${escapeHtml(nickname)}" onerror="this.remove();" />`;
+    return `<img class="avatar-img" src="${escapeHtml(photoURL)}" alt="${escapeHtml(nickname)}" onerror="this.parentElement.textContent='${fallback}';" />`;
+  }
+
+  // Seçilen görseli cihazda en fazla 400x400 px kare JPEG formatında sıkıştır
+  function compressImageToAvatarJpeg(file, maxSize = 400) {
+    return new Promise((resolve, reject) => {
+      if (!file || !String(file.type || "").startsWith("image/")) {
+        reject(new Error("Lütfen geçerli bir görsel dosyası seçin."));
+        return;
+      }
+
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error("Görsel okunamadı.");
+
+          // Ortadan kare kırpma ve maksimum 400x400 piksele ölçekleme
+          const side = Math.min(w, h);
+          const sx = Math.floor((w - side) / 2);
+          const sy = Math.floor((h - side) / 2);
+          const outSize = Math.min(maxSize, side);
+
+          const canvas = document.createElement("canvas");
+          canvas.width = outSize;
+          canvas.height = outSize;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, outSize, outSize);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
+
+          const exportBlob = (quality) => {
+            canvas.toBlob(
+              (blob) => {
+                URL.revokeObjectURL(objUrl);
+                if (!blob) {
+                  reject(new Error("Görsel sıkıştırılamadı."));
+                  return;
+                }
+                if (blob.size >= 1.9 * 1024 * 1024 && quality > 0.6) {
+                  canvas.toBlob(
+                    (smaller) => (smaller ? resolve(smaller) : reject(new Error("Görsel sıkıştırılamadı."))),
+                    "image/jpeg",
+                    0.65
+                  );
+                } else {
+                  resolve(blob);
+                }
+              },
+              "image/jpeg",
+              quality
+            );
+          };
+          exportBlob(0.82);
+        } catch (err) {
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        }
+      };
+
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error("Seçilen görsel açılamadı."));
+      };
+
+      img.src = objUrl;
+    });
+  }
+
+  function renderProfileAvatarPreview() {
+    const u = state.user;
+    const prev = $("profile-avatar-preview");
+    const removeBtn = $("btn-remove-photo");
+    if (!u || !prev) return;
+    if (u.photoURL) {
+      prev.innerHTML = renderAvatarInner(u.nickname, u.photoURL);
+      prev.style.background = "transparent";
+      if (removeBtn) removeBtn.classList.remove("hidden");
+    } else {
+      prev.textContent = getInitials(u.nickname);
+      prev.style.background = u.avatarColor || "#0B8F6C";
+      if (removeBtn) removeBtn.classList.add("hidden");
+    }
   }
 
   function getLivePhotoUrl(uid, fallbackUrl) {
@@ -2137,18 +2224,85 @@
       }
     });
 
-    // Profil Modalı
+    // Profil Modalı & Fotoğraf Yükleme
     $("btn-profile").addEventListener("click", () => {
       if (!state.user) return;
       $("edit-nickname").value = state.user.nickname || "";
-      $("edit-photo-url").value = state.user.photoURL || "";
       $("edit-days").value = typeof state.user.smokeFreeDays === "number" ? String(state.user.smokeFreeDays) : "";
       $("edit-motto").value = state.user.motto || "";
       $("profile-uid-val").textContent = state.user.uid || "—";
       $("profile-mode-val").textContent = "Canlı Firebase (temiz-nefes-a82b8)";
+      $("profile-photo-status").textContent = "Fotoğraf seçmek veya çekmek için avatara dokun (maks. 400×400 JPEG).";
       renderHeaderUser();
+      renderProfileAvatarPreview();
       renderProfileBlockedList();
       openModal("modal-profile");
+    });
+
+    const triggerAvatarFilePicker = () => {
+      const inp = $("profile-photo-input");
+      if (!inp) return;
+      inp.value = "";
+      inp.click();
+    };
+    $("btn-avatar-upload").addEventListener("click", triggerAvatarFilePicker);
+    $("btn-trigger-photo").addEventListener("click", triggerAvatarFilePicker);
+
+    $("profile-photo-input").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      const statusEl = $("profile-photo-status");
+      const btnTrigger = $("btn-trigger-photo");
+      const btnAvatar = $("btn-avatar-upload");
+      btnTrigger.disabled = true;
+      btnAvatar.disabled = true;
+      statusEl.textContent = "Görsel 400×400 JPEG olarak sıkıştırılıyor...";
+
+      try {
+        const jpegBlob = await compressImageToAvatarJpeg(file, 400);
+        const kb = Math.max(1, Math.round(jpegBlob.size / 1024));
+        statusEl.textContent = `Yükleniyor (${kb} KB)... %0`;
+
+        const downloadUrl = await window.TemizNefesBackend.uploadProfilePhoto(jpegBlob, (pct) => {
+          statusEl.textContent = `Yükleniyor (${kb} KB)... %${pct}`;
+        });
+
+        state.user.photoURL = downloadUrl;
+        renderProfileAvatarPreview();
+        renderHeaderUser();
+        renderMessages();
+        renderMembers();
+        statusEl.textContent = `Profil fotoğrafın güncellendi ✓ (${kb} KB)`;
+        showToast("📷 Profil fotoğrafın başarıyla yüklendi!", "success");
+      } catch (err) {
+        const msg = (err && err.code === "storage/unauthorized")
+          ? "Yükleme izni reddedildi. Firebase Storage kurallarını kontrol edin."
+          : (err && err.message) || "Fotoğraf yüklenemedi.";
+        statusEl.textContent = msg;
+        showToast(msg, "error");
+      } finally {
+        btnTrigger.disabled = false;
+        btnAvatar.disabled = false;
+      }
+    });
+
+    $("btn-remove-photo").addEventListener("click", async () => {
+      const btn = $("btn-remove-photo");
+      btn.disabled = true;
+      try {
+        state.user = await window.TemizNefesBackend.removeProfilePhoto();
+        renderProfileAvatarPreview();
+        renderHeaderUser();
+        renderMessages();
+        renderMembers();
+        $("profile-photo-status").textContent = "Fotoğraf kaldırıldı; baş harf avatarına dönüldü.";
+        showToast("Profil fotoğrafı kaldırıldı.", "info");
+      } catch (err) {
+        showToast("Fotoğraf kaldırılamadı.", "error");
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     $("profile-blocked-list").addEventListener("click", async (e) => {
@@ -2179,11 +2333,11 @@
       try {
         state.user = await window.TemizNefesBackend.updateProfile({
           nickname: nickCheck.value,
-          photoURL: $("edit-photo-url").value.trim(),
           smokeFreeDays: $("edit-days").value,
           motto
         });
         renderHeaderUser();
+        renderProfileAvatarPreview();
         closeModal("modal-profile");
         showToast("Profilin Firestore üzerinde güncellendi.", "success");
       } catch (err) {
@@ -2576,6 +2730,7 @@
       onMembers(members) {
         state.members = members || [];
         renderMembers();
+        renderMessages();
       },
 
       onBannedList(bannedList) {

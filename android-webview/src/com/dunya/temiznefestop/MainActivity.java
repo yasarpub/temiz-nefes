@@ -6,6 +6,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -18,11 +19,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -47,8 +50,11 @@ public class MainActivity extends Activity {
     private static final String NOTIF_CHANNEL_ID = "temiz_nefes_messages_v2";
     private static final long[] VIBRATION_PATTERN = new long[]{0L, 220L, 110L, 220L};
     private static final int REQ_POST_NOTIFICATIONS = 4201;
+    private static final int REQ_FILE_CHOOSER = 4202;
 
     private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private Uri pendingCameraImageUri;
     private long lastBackPressMs = 0L;
     private int notifIdCounter = 100;
 
@@ -113,7 +119,60 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams fileChooserParams
+            ) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                    filePathCallback = null;
+                }
+                filePathCallback = callback;
+                pendingCameraImageUri = null;
+
+                // Galeri seçimi intent'i
+                Intent galleryIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                galleryIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                galleryIntent.setType("image/*");
+
+                // Kamera çekimi intent'i (MediaStore ile Android 7-15+ uyumlu)
+                Intent cameraIntent = null;
+                try {
+                    Intent capture = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                    if (capture.resolveActivity(getPackageManager()) != null) {
+                        ContentValues cv = new ContentValues();
+                        cv.put(MediaStore.Images.Media.DISPLAY_NAME, "temiz_nefes_avatar_" + System.currentTimeMillis() + ".jpg");
+                        cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                        Uri photoUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                        if (photoUri != null) {
+                            pendingCameraImageUri = photoUri;
+                            capture.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
+                            capture.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            cameraIntent = capture;
+                        }
+                    }
+                } catch (Exception ignored) {
+                    pendingCameraImageUri = null;
+                }
+
+                Intent chooser = Intent.createChooser(galleryIntent, "Profil Fotoğrafı Seç");
+                if (cameraIntent != null) {
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
+                }
+
+                try {
+                    startActivityForResult(chooser, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    cleanupPendingCameraUri();
+                    filePathCallback = null;
+                    return false;
+                }
+            }
+        });
 
         setContentView(webView);
         webView.loadUrl(START_URL);
@@ -263,6 +322,40 @@ public class MainActivity extends Activity {
             return checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
         }
         return true;
+    }
+
+    private void cleanupPendingCameraUri() {
+        if (pendingCameraImageUri != null) {
+            try {
+                getContentResolver().delete(pendingCameraImageUri, null, null);
+            } catch (Exception ignored) {}
+            pendingCameraImageUri = null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER) {
+            if (filePathCallback == null) {
+                cleanupPendingCameraUri();
+                return;
+            }
+            Uri[] results = null;
+            if (resultCode == Activity.RESULT_OK) {
+                if (data != null && data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                    cleanupPendingCameraUri();
+                } else if (pendingCameraImageUri != null) {
+                    results = new Uri[]{pendingCameraImageUri};
+                    pendingCameraImageUri = null;
+                }
+            } else {
+                cleanupPendingCameraUri();
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
     }
 
     @Override
