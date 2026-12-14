@@ -11,7 +11,7 @@ rules_version = '2';
 //   - email: string | null (optional, immutable by non-admin, <= 254)
 //   - deviceId: string (optional, <= 128)
 //   - nickname: string (required on create, 1..60)
-//   - photoURL: string (optional, "" or http(s):// URL <= 500)
+//   - photoURL: string (optional, "", http(s):// URL <= 500, or JPEG Base64 data URL <= 30720 chars)
 //   - smokeFreeDays: number | null (optional, 0..9999)
 //   - motto: string (optional, <= 120)
 //   - avatarColor: string (optional, <= 32)
@@ -151,6 +151,15 @@ service cloud.firestore {
       );
     }
 
+    // Kullanıcı profil fotoğrafı: boş, http(s) URL (<= 500) veya sıkıştırılmış JPEG Base64 data URL (<= 30 KB)
+    function isValidUserPhotoUrl(url) {
+      return url is string && (
+        url == ''
+        || (url.size() <= 500 && (url.matches('^https://.*') || url.matches('^http://.*')))
+        || (url.size() <= 30720 && url.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     // =========================================================================
     // KANAL / ODA ERİŞİM YARDIMCILARI (Ebeveyn varlık + güvenli alan kontrolü)
     // =========================================================================
@@ -201,7 +210,7 @@ service cloud.firestore {
         && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254))
         && (!('deviceId' in data) || (data.deviceId is string && data.deviceId.size() <= 128))
         && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60
-        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('photoURL' in data) || isValidUserPhotoUrl(data.photoURL))
         && (!('smokeFreeDays' in data) || data.smokeFreeDays == null
             || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))
         && (!('motto' in data) || (data.motto is string && data.motto.size() <= 120))
@@ -235,7 +244,7 @@ service cloud.firestore {
         && (!changed.hasAny(['online']) || ('online' in data && data.online is bool))
         && (!changed.hasAny(['lastSeen']) || ('lastSeen' in data && data.lastSeen == request.time))
         && (!changed.hasAny(['nickname']) || ('nickname' in data && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60))
-        && (!changed.hasAny(['photoURL']) || ('photoURL' in data && isValidPhotoUrl(data.photoURL)))
+        && (!changed.hasAny(['photoURL']) || ('photoURL' in data && isValidUserPhotoUrl(data.photoURL)))
         && (!changed.hasAny(['smokeFreeDays']) || ('smokeFreeDays' in data && (data.smokeFreeDays == null || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))))
         && (!changed.hasAny(['motto']) || ('motto' in data && data.motto is string && data.motto.size() <= 120))
         && (!changed.hasAny(['blockedUids']) || ('blockedUids' in data && data.blockedUids is list && data.blockedUids.size() <= 500))
@@ -262,7 +271,7 @@ service cloud.firestore {
         && (!('online' in data) || data.online is bool)
         && (!('nickname' in data) || (data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60))
         && (!('motto' in data) || (data.motto is string && data.motto.size() <= 120))
-        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('photoURL' in data) || isValidUserPhotoUrl(data.photoURL))
         && (!('smokeFreeDays' in data) || data.smokeFreeDays == null
             || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))
         && (!('blockedUids' in data) || (data.blockedUids is list && data.blockedUids.size() <= 500))
@@ -287,7 +296,7 @@ service cloud.firestore {
         && (!changed.hasAny(['online']) || ('online' in data && data.online is bool))
         && (!changed.hasAny(['lastSeen']) || ('lastSeen' in data && data.lastSeen is timestamp))
         && (!changed.hasAny(['nickname']) || ('nickname' in data && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60))
-        && (!changed.hasAny(['photoURL']) || ('photoURL' in data && isValidPhotoUrl(data.photoURL)))
+        && (!changed.hasAny(['photoURL']) || ('photoURL' in data && isValidUserPhotoUrl(data.photoURL)))
         && (!changed.hasAny(['motto']) || ('motto' in data && data.motto is string && data.motto.size() <= 120))
         && (!changed.hasAny(['smokeFreeDays']) || ('smokeFreeDays' in data && (data.smokeFreeDays == null || (data.smokeFreeDays is number && data.smokeFreeDays >= 0 && data.smokeFreeDays <= 9999))))
         && (!changed.hasAny(['blockedUids']) || ('blockedUids' in data && data.blockedUids is list && data.blockedUids.size() <= 500))

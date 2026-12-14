@@ -197,8 +197,8 @@
     return `<img class="avatar-img" src="${escapeHtml(photoURL)}" alt="${escapeHtml(nickname)}" onerror="this.parentElement.textContent='${fallback}';" />`;
   }
 
-  // Seçilen görseli cihazda en fazla 400x400 px kare JPEG formatında sıkıştır
-  function compressImageToAvatarJpeg(file, maxSize = 400) {
+  // Seçilen görseli cihazda maks. 150x150 px ve maks. 30 KB Base64 JPEG metnine sıkıştır
+  function compressImageToAvatarDataUrl(file, maxDim = 150, maxChars = 30 * 1024) {
     return new Promise((resolve, reject) => {
       if (!file || !String(file.type || "").startsWith("image/")) {
         reject(new Error("Lütfen geçerli bir görsel dosyası seçin."));
@@ -214,45 +214,46 @@
           const h = img.naturalHeight || img.height;
           if (!w || !h) throw new Error("Görsel okunamadı.");
 
-          // Ortadan kare kırpma ve maksimum 400x400 piksele ölçekleme
           const side = Math.min(w, h);
           const sx = Math.floor((w - side) / 2);
           const sy = Math.floor((h - side) / 2);
-          const outSize = Math.min(maxSize, side);
 
-          const canvas = document.createElement("canvas");
-          canvas.width = outSize;
-          canvas.height = outSize;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#FFFFFF";
-          ctx.fillRect(0, 0, outSize, outSize);
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = "high";
-          ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
-
-          const exportBlob = (quality) => {
-            canvas.toBlob(
-              (blob) => {
-                URL.revokeObjectURL(objUrl);
-                if (!blob) {
-                  reject(new Error("Görsel sıkıştırılamadı."));
-                  return;
-                }
-                if (blob.size >= 1.9 * 1024 * 1024 && quality > 0.6) {
-                  canvas.toBlob(
-                    (smaller) => (smaller ? resolve(smaller) : reject(new Error("Görsel sıkıştırılamadı."))),
-                    "image/jpeg",
-                    0.65
-                  );
-                } else {
-                  resolve(blob);
-                }
-              },
-              "image/jpeg",
-              quality
-            );
+          const renderAt = (dim, quality) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = dim;
+            canvas.height = dim;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#FFFFFF";
+            ctx.fillRect(0, 0, dim, dim);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, dim, dim);
+            return canvas.toDataURL("image/jpeg", quality);
           };
-          exportBlob(0.82);
+
+          const baseDim = Math.min(maxDim, side);
+          const attempts = [
+            [baseDim, 0.68],
+            [baseDim, 0.55],
+            [baseDim, 0.42],
+            [baseDim, 0.32],
+            [Math.min(120, baseDim), 0.35],
+            [Math.min(96, baseDim), 0.30]
+          ];
+
+          let result = "";
+          for (const [dim, q] of attempts) {
+            const candidate = renderAt(dim, q);
+            result = candidate;
+            if (candidate.length <= maxChars) break;
+          }
+
+          URL.revokeObjectURL(objUrl);
+          if (!result || !result.startsWith("data:image/jpeg;base64,") || result.length > maxChars) {
+            reject(new Error("Görsel 30 KB altına sıkıştırılamadı; daha sade bir fotoğraf deneyin."));
+            return;
+          }
+          resolve(result);
         } catch (err) {
           URL.revokeObjectURL(objUrl);
           reject(err);
@@ -2232,7 +2233,7 @@
       $("edit-motto").value = state.user.motto || "";
       $("profile-uid-val").textContent = state.user.uid || "—";
       $("profile-mode-val").textContent = "Canlı Firebase (temiz-nefes-a82b8)";
-      $("profile-photo-status").textContent = "Fotoğraf seçmek veya çekmek için avatara dokun (maks. 400×400 JPEG).";
+      $("profile-photo-status").textContent = "Fotoğraf seçmek veya çekmek için avatara dokun (150×150 JPEG, maks. 30 KB).";
       renderHeaderUser();
       renderProfileAvatarPreview();
       renderProfileBlockedList();
@@ -2257,28 +2258,26 @@
       const btnAvatar = $("btn-avatar-upload");
       btnTrigger.disabled = true;
       btnAvatar.disabled = true;
-      statusEl.textContent = "Görsel 400×400 JPEG olarak sıkıştırılıyor...";
+      statusEl.textContent = "Görsel 150×150 JPEG (maks. 30 KB) olarak sıkıştırılıyor...";
 
       try {
-        const jpegBlob = await compressImageToAvatarJpeg(file, 400);
-        const kb = Math.max(1, Math.round(jpegBlob.size / 1024));
-        statusEl.textContent = `Yükleniyor (${kb} KB)... %0`;
+        const dataUrl = await compressImageToAvatarDataUrl(file, 150, 30 * 1024);
+        const kb = (dataUrl.length / 1024).toFixed(1);
+        statusEl.textContent = `Firestore'a kaydediliyor (${kb} KB)...`;
 
-        const downloadUrl = await window.TemizNefesBackend.uploadProfilePhoto(jpegBlob, (pct) => {
-          statusEl.textContent = `Yükleniyor (${kb} KB)... %${pct}`;
-        });
+        const savedUrl = await window.TemizNefesBackend.saveProfilePhotoBase64(dataUrl);
 
-        state.user.photoURL = downloadUrl;
+        state.user.photoURL = savedUrl;
         renderProfileAvatarPreview();
         renderHeaderUser();
         renderMessages();
         renderMembers();
-        statusEl.textContent = `Profil fotoğrafın güncellendi ✓ (${kb} KB)`;
-        showToast("📷 Profil fotoğrafın başarıyla yüklendi!", "success");
+        statusEl.textContent = `Profil fotoğrafın kaydedildi ✓ (${kb} KB)`;
+        showToast("📷 Profil fotoğrafın kaydedildi!", "success");
       } catch (err) {
-        const msg = (err && err.code === "storage/unauthorized")
-          ? "Yükleme izni reddedildi. Firebase Storage kurallarını kontrol edin."
-          : (err && err.message) || "Fotoğraf yüklenemedi.";
+        const msg = (err && err.code === "permission-denied")
+          ? "Kayıt izni reddedildi. Güncel firestore.rules dosyasını Firebase Console'da Publish edin."
+          : (err && err.message) || "Fotoğraf kaydedilemedi.";
         statusEl.textContent = msg;
         showToast(msg, "error");
       } finally {

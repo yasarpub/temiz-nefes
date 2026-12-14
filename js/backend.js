@@ -68,9 +68,14 @@
     return Math.min(9999, n);
   }
 
+  const MAX_AVATAR_DATA_URL_CHARS = 30 * 1024; // Maksimum 30 KB Base64 JPEG (Spark plan dostu)
+
   function sanitizePhotoUrl(raw) {
     const url = String(raw || "").trim();
     if (!url) return "";
+    if (url.startsWith("data:image/jpeg;base64,")) {
+      return url.length <= MAX_AVATAR_DATA_URL_CHARS ? url : "";
+    }
     try {
       const parsed = new URL(url);
       if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -113,7 +118,6 @@
       this.deviceId = getDeviceId();
       this.auth = null;
       this.db = null;
-      this.storage = null;
       this.currentUser = null;
       this._authActionInFlight = false;
       this.unsubscribers = [];
@@ -160,7 +164,6 @@
         }
         this.auth = window.firebase.auth();
         this.db = window.firebase.firestore();
-        this.storage = typeof window.firebase.storage === "function" ? window.firebase.storage() : null;
         try {
           this.db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
         } catch (_) {}
@@ -379,41 +382,24 @@
       return this.currentUser;
     }
 
-    async uploadProfilePhoto(jpegBlob, onProgress) {
+    async saveProfilePhotoBase64(dataUrl) {
       if (!this.ready || !this.currentUser) throw new Error("Aktif oturum bulunamadı.");
-      if (!this.storage) throw new Error("Firebase Storage SDK yüklenemedi.");
-      if (!jpegBlob || jpegBlob.size <= 0) throw new Error("Geçersiz görsel dosyası.");
-      if (jpegBlob.size >= 2 * 1024 * 1024) throw new Error("Görsel boyutu 2 MB sınırını aşıyor.");
+      const clean = String(dataUrl || "").trim();
+      if (!clean.startsWith("data:image/jpeg;base64,")) {
+        throw new Error("Yalnızca JPEG formatında profil fotoğrafı desteklenir.");
+      }
+      if (clean.length > MAX_AVATAR_DATA_URL_CHARS) {
+        throw new Error("Sıkıştırılmış görsel 30 KB sınırını aşıyor.");
+      }
 
       const uid = this.currentUser.uid;
-      const ref = this.storage.ref().child(`profile_images/${uid}/avatar.jpg`);
-      const uploadTask = ref.put(jpegBlob, {
-        contentType: "image/jpeg",
-        cacheControl: "public, max-age=3600"
-      });
-
-      await new Promise((resolve, reject) => {
-        uploadTask.on(
-          "state_changed",
-          (snap) => {
-            if (typeof onProgress === "function" && snap.totalBytes > 0) {
-              const pct = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
-              onProgress(pct);
-            }
-          },
-          (err) => reject(err),
-          () => resolve()
-        );
-      });
-
-      const downloadUrl = await ref.getDownloadURL();
       await this.db.collection("users").doc(uid).update({
-        photoURL: downloadUrl,
+        photoURL: clean,
         lastSeen: window.firebase.firestore.FieldValue.serverTimestamp()
       });
 
-      this.currentUser.photoURL = downloadUrl;
-      return downloadUrl;
+      this.currentUser.photoURL = clean;
+      return clean;
     }
 
     async removeProfilePhoto() {
@@ -423,11 +409,6 @@
         photoURL: "",
         lastSeen: window.firebase.firestore.FieldValue.serverTimestamp()
       });
-      if (this.storage) {
-        try {
-          await this.storage.ref().child(`profile_images/${uid}/avatar.jpg`).delete();
-        } catch (_) {}
-      }
       this.currentUser.photoURL = "";
       return this.currentUser;
     }
@@ -838,11 +819,16 @@
         throw new Error("Mesaj 1 ile 500 karakter arasında olmalıdır.");
       }
 
+      // Base64 avatarlar users/{uid}.photoURL üzerinden okunur; her mesaj belgesinde tekrarlanmaz
+      const msgPhotoUrl = (this.currentUser.photoURL && !this.currentUser.photoURL.startsWith("data:"))
+        ? this.currentUser.photoURL
+        : "";
+
       const payload = {
         uid: activeUid,
         deviceId: this.deviceId,
         nickname: this.currentUser.nickname || "Üye",
-        photoURL: this.currentUser.photoURL || "",
+        photoURL: msgPhotoUrl,
         smokeFreeDays: this.currentUser.smokeFreeDays ?? null,
         avatarColor: this.currentUser.avatarColor || "#0B8F6C",
         role: this.currentUser.role || "user",
